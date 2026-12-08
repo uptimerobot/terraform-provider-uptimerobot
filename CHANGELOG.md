@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed
+
+- Send `send_as_query_string = false` and `send_as_post_parameters = false` on webhook integration create and update. The API keeps a flag the request leaves out, so turning a flag off previously left it on remotely while the state recorded `false`.
+
 ## 1.15.0 — 2026-11-25
 
 ### Added

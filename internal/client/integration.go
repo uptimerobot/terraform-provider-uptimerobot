@@ -94,9 +94,9 @@ type WebhookIntegrationData struct {
 	EnableNotificationsFor string             `json:"enableNotificationsFor,omitempty"`
 	SSLExpirationReminder  bool               `json:"sslExpirationReminder"`
 	PostValue              string             `json:"postValue"`
-	SendAsQueryString      bool               `json:"sendAsQueryString,omitempty"`
+	SendAsQueryString      bool               `json:"sendAsQueryString"`
 	SendAsJSON             bool               `json:"sendAsJSON,omitempty"`
-	SendAsPostParameters   bool               `json:"sendAsPostParameters,omitempty"`
+	SendAsPostParameters   bool               `json:"sendAsPostParameters"`
 	CustomHeaders          *map[string]string `json:"customHeaders,omitempty"`
 }
 
