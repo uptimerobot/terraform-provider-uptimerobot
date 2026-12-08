@@ -52,6 +52,30 @@ func TestIntegrationDataIncludesFalseSSLExpirationReminder(t *testing.T) {
 	}
 }
 
+// The API keeps a webhook flag the request leaves out, so false must be sent
+// for an update to turn a flag off.
+func TestWebhookIntegrationDataIncludesFalseDeliveryFlags(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(WebhookIntegrationData{})
+	if err != nil {
+		t.Fatalf("marshal webhook integration data: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(encoded, &payload); err != nil {
+		t.Fatalf("unmarshal webhook integration data: %v", err)
+	}
+	for _, key := range []string{"sendAsQueryString", "sendAsPostParameters"} {
+		value, ok := payload[key]
+		if !ok {
+			t.Fatalf("expected %s to be present when false", key)
+		}
+		if value != false {
+			t.Fatalf("expected false %s, got %#v", key, value)
+		}
+	}
+}
+
 func TestClient_ListIntegrations_WithCursor(t *testing.T) {
 	t.Parallel()
 
