@@ -1,8 +1,14 @@
 ## Unreleased
 
+## 1.15.1 — 2026-12-09
+
 ### Fixed
 
 - Webhook integrations now send an explicit `false` for `send_as_query_string` and `send_as_post_parameters` on create and update. This lets Terraform turn off either option when the API preserves omitted settings. The provider omits unconfigured flags from requests and keeps them unset during refresh.
+
+### Upgrade notes
+
+- If state already contains a value for an unconfigured flag, the first plan can show that value changing to `null`. Applying the plan drops the value from Terraform state. On API versions that reset omitted flags, set the flag explicitly to `true` to keep it enabled.
 
 ## 1.15.0 — 2026-11-25
 
