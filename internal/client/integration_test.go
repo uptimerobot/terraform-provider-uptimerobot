@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestIntegrationDataIncludesFalseSSLExpirationReminder(t *testing.T) {
@@ -47,6 +49,37 @@ func TestIntegrationDataIncludesFalseSSLExpirationReminder(t *testing.T) {
 			}
 			if value != false {
 				t.Fatalf("expected false sslExpirationReminder, got %#v", value)
+			}
+		})
+	}
+}
+
+func TestWebhookIntegrationDataDeliveryFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		query *bool
+		post  *bool
+	}{
+		{name: "both omitted"},
+		{name: "query disabled", query: boolPtr(false)},
+		{name: "post disabled", post: boolPtr(false)},
+		{name: "both enabled", query: boolPtr(true), post: boolPtr(true)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := WebhookIntegrationData{SendAsQueryString: tt.query, SendAsPostParameters: tt.post}
+			encoded, err := json.Marshal(data)
+			require.NoError(t, err)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &payload))
+			for key, want := range map[string]*bool{"sendAsQueryString": tt.query, "sendAsPostParameters": tt.post} {
+				if want == nil {
+					require.NotContains(t, payload, key)
+				} else {
+					require.Equal(t, *want, payload[key], key)
+				}
 			}
 		})
 	}
