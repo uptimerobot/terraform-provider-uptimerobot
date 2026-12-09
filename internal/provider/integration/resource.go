@@ -419,6 +419,13 @@ func normalizeWebhookPostValueString(value string) (types.String, bool, error) {
 	return types.StringValue(value), true, nil
 }
 
+func webhookDeliveryFlag(value types.Bool) *bool {
+	if value.IsUnknown() {
+		return nil
+	}
+	return value.ValueBoolPointer()
+}
+
 func webhookBoolState(parsed types.Bool, known bool, prev types.Bool, topLevel *bool) types.Bool {
 	if known {
 		return parsed
@@ -601,11 +608,11 @@ func (r *integrationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"send_as_query_string": schema.BoolAttribute{
 				Optional:            true,
-				MarkdownDescription: "Whether to send the webhook payload as query string. Only valid for webhook integrations.",
+				MarkdownDescription: "Whether to send the webhook payload as query string. Only valid for webhook integrations. Set `false` to disable this option. Omit it or set it to `null` to leave it out of API requests.",
 			},
 			"send_as_post_parameters": schema.BoolAttribute{
 				Optional:            true,
-				MarkdownDescription: "Whether to send the webhook payload as POST parameters. Only valid for webhook integrations.",
+				MarkdownDescription: "Whether to send the webhook payload as POST parameters. Only valid for webhook integrations. Set `false` to disable this option. Omit it or set it to `null` to leave it out of API requests.",
 			},
 			"post_value": schema.StringAttribute{
 				Optional:            true,
@@ -747,9 +754,9 @@ func (r *integrationResource) Create(ctx context.Context, req resource.CreateReq
 			EnableNotificationsFor: convertNotificationsForToString(plan.EnableNotificationsFor.ValueInt64()),
 			SSLExpirationReminder:  plan.SSLExpirationReminder.ValueBool(),
 			PostValue:              plan.PostValue.ValueString(),
-			SendAsQueryString:      plan.SendAsQueryString.ValueBool(),
+			SendAsQueryString:      webhookDeliveryFlag(plan.SendAsQueryString),
 			SendAsJSON:             plan.SendAsJSON.ValueBool(),
-			SendAsPostParameters:   plan.SendAsPostParameters.ValueBool(),
+			SendAsPostParameters:   webhookDeliveryFlag(plan.SendAsPostParameters),
 			CustomHeaders:          customHeaders,
 		}
 	case "zapier":
@@ -1078,8 +1085,14 @@ func (r *integrationResource) Read(ctx context.Context, req resource.ReadRequest
 
 		// Set webhook-specific fields from parsed config
 		state.SendAsJSON = webhookBoolState(webhookFields.SendAsJSON, webhookFields.SendAsJSONKnown, prev.SendAsJSON, integration.SendAsJSON)
-		state.SendAsQueryString = webhookBoolState(webhookFields.SendAsQueryString, webhookFields.SendAsQueryKnown, prev.SendAsQueryString, integration.SendAsQueryString)
-		state.SendAsPostParameters = webhookBoolState(webhookFields.SendAsPostParameters, webhookFields.SendAsPostKnown, prev.SendAsPostParameters, integration.SendAsPostParameters)
+		// Import starts with only an ID. On later reads, keep unmanaged delivery flags null.
+		importing := prev.Type.IsNull()
+		if importing || !prev.SendAsQueryString.IsNull() {
+			state.SendAsQueryString = webhookBoolState(webhookFields.SendAsQueryString, webhookFields.SendAsQueryKnown, prev.SendAsQueryString, integration.SendAsQueryString)
+		}
+		if importing || !prev.SendAsPostParameters.IsNull() {
+			state.SendAsPostParameters = webhookBoolState(webhookFields.SendAsPostParameters, webhookFields.SendAsPostKnown, prev.SendAsPostParameters, integration.SendAsPostParameters)
+		}
 		postValue, err := webhookPostValueState(webhookFields.PostValue, webhookFields.PostValueKnown, prev.PostValue, integration.PostValue)
 		if err != nil {
 			resp.Diagnostics.AddError(
@@ -1305,9 +1318,9 @@ func (r *integrationResource) Update(ctx context.Context, req resource.UpdateReq
 			EnableNotificationsFor: convertNotificationsForToString(plan.EnableNotificationsFor.ValueInt64()),
 			SSLExpirationReminder:  plan.SSLExpirationReminder.ValueBool(),
 			PostValue:              plan.PostValue.ValueString(),
-			SendAsQueryString:      plan.SendAsQueryString.ValueBool(),
+			SendAsQueryString:      webhookDeliveryFlag(plan.SendAsQueryString),
 			SendAsJSON:             plan.SendAsJSON.ValueBool(),
-			SendAsPostParameters:   plan.SendAsPostParameters.ValueBool(),
+			SendAsPostParameters:   webhookDeliveryFlag(plan.SendAsPostParameters),
 			CustomHeaders:          customHeaders,
 		}
 	case "zapier":

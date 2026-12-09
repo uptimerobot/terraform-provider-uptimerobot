@@ -11,7 +11,10 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/stretchr/testify/require"
 	"github.com/uptimerobot/terraform-provider-uptimerobot/internal/client"
 )
 
@@ -444,6 +447,58 @@ func TestParseWebhookStateFields_PostValueObject(t *testing.T) {
 	}
 	if !fields.SendAsJSON.ValueBool() {
 		t.Fatalf("expected send_as_json to be true")
+	}
+}
+
+func TestWebhookDeliveryFlag(t *testing.T) {
+	t.Parallel()
+	require.Nil(t, webhookDeliveryFlag(types.BoolNull()))
+	require.Nil(t, webhookDeliveryFlag(types.BoolUnknown()))
+	for _, value := range []bool{false, true} {
+		require.Equal(t, &value, webhookDeliveryFlag(types.BoolValue(value)))
+	}
+}
+
+func TestWebhookDeliveryFlagsRead(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":101,"type":"Webhook","sendAsQueryString":true,"sendAsPostParameters":false}`))
+	}))
+	defer srv.Close()
+	r := &integrationResource{client: client.NewClient("test-key")}
+	r.client.SetBaseURL(srv.URL)
+	var schemaResp resource.SchemaResponse
+	r.Schema(t.Context(), resource.SchemaRequest{}, &schemaResp)
+
+	webhook := types.StringValue("webhook")
+	on, off, unset := types.BoolValue(true), types.BoolValue(false), types.BoolNull()
+	for _, tt := range []struct {
+		name      string
+		priorType types.String
+		query     types.Bool
+		post      types.Bool
+		wantQuery types.Bool
+		wantPost  types.Bool
+	}{
+		{"import reads both flags", types.StringNull(), unset, unset, on, off},
+		{"unmanaged query, managed post drifts", webhook, unset, on, unset, off},
+		{"managed query drifts, unmanaged post", webhook, off, unset, on, unset},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			model := integrationResourceModel{
+				ID: types.StringValue("101"), Type: tt.priorType, CustomHeaders: types.MapNull(types.StringType),
+				SendAsQueryString: tt.query, SendAsPostParameters: tt.post,
+			}
+			state := tfsdk.State{Schema: schemaResp.Schema}
+			require.Empty(t, state.Set(ctx, &model))
+			resp := resource.ReadResponse{State: state}
+			r.Read(ctx, resource.ReadRequest{State: state}, &resp)
+			require.Empty(t, resp.Diagnostics)
+			require.Empty(t, resp.State.Get(ctx, &model))
+			require.Equal(t, tt.wantQuery, model.SendAsQueryString)
+			require.Equal(t, tt.wantPost, model.SendAsPostParameters)
+		})
 	}
 }
 

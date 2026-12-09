@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- Send `send_as_query_string = false` and `send_as_post_parameters = false` on webhook integration create and update. The API keeps a flag the request leaves out, so turning a flag off previously left it on remotely while the state recorded `false`.
+- Webhook integrations now send an explicit `false` for `send_as_query_string` and `send_as_post_parameters` on create and update. This lets Terraform turn off either option when the API preserves omitted settings. The provider omits unconfigured flags from requests and keeps them unset during refresh.
 
 ## 1.15.0 — 2026-11-25
 

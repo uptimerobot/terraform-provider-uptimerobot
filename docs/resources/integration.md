@@ -376,8 +376,8 @@ terraform import uptimerobot_integration.example 123456
 - `post_value` (String) The POST value to send with the webhook. Only valid for webhook integrations.
 - `priority` (String) Pushover priority (Lowest, Low, Normal, High, Emergency).
 - `send_as_json` (Boolean) Whether to send the webhook payload as JSON. Only valid for webhook integrations.
-- `send_as_post_parameters` (Boolean) Whether to send the webhook payload as POST parameters. Only valid for webhook integrations.
-- `send_as_query_string` (Boolean) Whether to send the webhook payload as query string. Only valid for webhook integrations.
+- `send_as_post_parameters` (Boolean) Whether to send the webhook payload as POST parameters. Only valid for webhook integrations. Set `false` to disable this option. Omit it or set it to `null` to leave it out of API requests.
+- `send_as_query_string` (Boolean) Whether to send the webhook payload as query string. Only valid for webhook integrations. Set `false` to disable this option. Omit it or set it to `null` to leave it out of API requests.
 
 ### Read-Only
 

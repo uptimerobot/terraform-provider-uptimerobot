@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestIntegrationDataIncludesFalseSSLExpirationReminder(t *testing.T) {
@@ -52,27 +54,34 @@ func TestIntegrationDataIncludesFalseSSLExpirationReminder(t *testing.T) {
 	}
 }
 
-// The API keeps a webhook flag the request leaves out, so false must be sent
-// for an update to turn a flag off.
-func TestWebhookIntegrationDataIncludesFalseDeliveryFlags(t *testing.T) {
+func TestWebhookIntegrationDataDeliveryFlags(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := json.Marshal(WebhookIntegrationData{})
-	if err != nil {
-		t.Fatalf("marshal webhook integration data: %v", err)
+	tests := []struct {
+		name  string
+		query *bool
+		post  *bool
+	}{
+		{name: "both omitted"},
+		{name: "query disabled", query: boolPtr(false)},
+		{name: "post disabled", post: boolPtr(false)},
+		{name: "both enabled", query: boolPtr(true), post: boolPtr(true)},
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(encoded, &payload); err != nil {
-		t.Fatalf("unmarshal webhook integration data: %v", err)
-	}
-	for _, key := range []string{"sendAsQueryString", "sendAsPostParameters"} {
-		value, ok := payload[key]
-		if !ok {
-			t.Fatalf("expected %s to be present when false", key)
-		}
-		if value != false {
-			t.Fatalf("expected false %s, got %#v", key, value)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := WebhookIntegrationData{SendAsQueryString: tt.query, SendAsPostParameters: tt.post}
+			encoded, err := json.Marshal(data)
+			require.NoError(t, err)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &payload))
+			for key, want := range map[string]*bool{"sendAsQueryString": tt.query, "sendAsPostParameters": tt.post} {
+				if want == nil {
+					require.NotContains(t, payload, key)
+				} else {
+					require.Equal(t, *want, payload[key], key)
+				}
+			}
+		})
 	}
 }
 
