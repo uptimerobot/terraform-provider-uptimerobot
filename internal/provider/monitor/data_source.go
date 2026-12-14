@@ -141,7 +141,7 @@ func (d *monitorDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"url": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				MarkdownDescription: "The monitor URL or target. When configured, it is used as a lookup filter with the same URL equivalence rules as the monitor resource, including lowercase scheme and ASCII host normalization for URLs with a scheme:// prefix. Equivalent configured spelling is preserved in state.",
+				MarkdownDescription: "The monitor URL or target. When configured, it filters monitors using the same URL comparison rules as the monitor resource. For PING, PORT and UDP, only the host and any inline port are compared. Add a name or ID if several monitors share the target. Equivalent configured spelling is preserved in state.",
 				Validators: []validator.String{
 					stringvalidator.LengthAtLeast(1),
 				},
@@ -200,7 +200,7 @@ func (d *monitorsDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			},
 			"url": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional monitor URL or target filter with the same URL equivalence rules as the monitor resource, including lowercase scheme and ASCII host normalization for URLs with a scheme:// prefix.",
+				MarkdownDescription: "Optional monitor URL or target filter with the same URL comparison rules as the monitor resource. For PING, PORT and UDP, only the host and any inline port are compared. Monitors with different paths on the same host can all match.",
 				Validators: []validator.String{
 					stringvalidator.LengthAtLeast(1),
 				},
@@ -622,7 +622,7 @@ func monitorFiltersShouldRetryEmptyResult(filters monitorFilters) bool {
 
 func monitorClientFilters(filters monitorFilters) client.MonitorListFilters {
 	// Match URLs locally: an API-side substring filter can exclude equivalent
-	// URLs (including legacy casing and PING/PORT targets without a scheme).
+	// URLs (including legacy casing and host-only PING/PORT/UDP targets).
 	return client.MonitorListFilters{
 		Name:         filters.Name,
 		Tags:         filters.Tags,

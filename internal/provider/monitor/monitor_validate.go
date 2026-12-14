@@ -20,11 +20,23 @@ import (
 
 const heartbeatMonitorIntervalMax int64 = 31 * 24 * 60 * 60
 
-func warnMonitorURLCase(value types.String, diagnostics *diag.Diagnostics) {
+func warnMonitorURL(monitorType string, value types.String, diagnostics *diag.Diagnostics) {
 	if value.IsNull() || value.IsUnknown() {
 		return
 	}
 	raw := strings.TrimSpace(value.ValueString())
+	if usesHostTarget(monitorType) {
+		if target, _ := monitorHostTarget(raw); target != raw {
+			diagnostics.AddAttributeWarning(
+				path.Root("url"),
+				"Only the monitor host is checked",
+				"PING, PORT and UDP monitors ignore the scheme, path, query and fragment. "+
+					"Use a bare hostname or IP address in url and set port separately for PORT and UDP. "+
+					"The provider preserves your configured URL in state.",
+			)
+		}
+		return
+	}
 	normalized := normalizeMonitorURLCase(raw)
 	if normalized == raw {
 		return

@@ -90,11 +90,26 @@ func TestMonitorURLsEquivalentForState_Case(t *testing.T) {
 		{"port legacy host", MonitorTypePORT, "HTTPS://EXAMPLE.com/Health", "EXAMPLE.com/Health", true},
 		{"port bare host unchanged", MonitorTypePORT, "EXAMPLE.com/Health", "example.com/Health", false},
 		{"ping unicode host unchanged", MonitorTypePING, "HTTPS://ΟΣ.COM/Health", "οσ.com/Health", false},
-		{"port legacy path", MonitorTypePORT, "HTTPS://EXAMPLE.com/Health", "EXAMPLE.com/health", false},
-		{"ping path", MonitorTypePING, "HTTPS://EXAMPLE.com/Path", "example.com/path", false},
+		{"port legacy path", MonitorTypePORT, "HTTPS://EXAMPLE.com/Health", "EXAMPLE.com/health", true},
+		{"ping path", MonitorTypePING, "HTTPS://EXAMPLE.com/Path", "example.com/path", true},
+		{"ping host only", MonitorTypePING, "https://example.com/health", "example.com", true},
+		{"ping bare path", MonitorTypePING, "example.com/health", "example.com", true},
+		{"ping query", MonitorTypePING, "example.com?next=/status", "example.com", true},
+		{"ping legacy bare paths", MonitorTypePING, "example.com/a", "example.com/b", true},
+		{"ping different host", MonitorTypePING, "https://example.com/health", "example.org", false},
+		{"port inline", MonitorTypePORT, "https://example.com:8080/x", "example.com:8080", true},
+		{"port missing", MonitorTypePORT, "https://example.com:8080/x", "example.com", false},
+		{"port changed", MonitorTypePORT, "example.com:8080/x", "example.com:8081", false},
+		{"port IPv6", MonitorTypePORT, "HTTPS://[2001:DB8::A]:443/x", "[2001:db8::a]:443", true},
+		{"udp scheme", MonitorTypeUDP, "HTTPS://EXAMPLE.com/Path", "example.com/Path", true},
+		{"udp host only", MonitorTypeUDP, "udp://example.com/x", "example.com", true},
+		{"udp fragment", MonitorTypeUDP, "example.com#fragment", "example.com", true},
+		{"udp bare case", MonitorTypeUDP, "EXAMPLE.com/health", "example.com", false},
+		{"udp IPv6", MonitorTypeUDP, "2001:db8::1/path", "2001:db8::1", true},
+		{"missing hosts", MonitorTypePING, "/a", "/b", false},
 		{"http requires scheme", MonitorTypeHTTP, "HTTPS://EXAMPLE.com/Path", "example.com/Path", false},
-		{"udp scheme unchanged", MonitorTypeUDP, "HTTPS://EXAMPLE.com/Path", "example.com/Path", false},
 		{"dns scheme unchanged", MonitorTypeDNS, "HTTPS://EXAMPLE.com/Path", "example.com/Path", false},
+		{"dns path", MonitorTypeDNS, "example.com/health", "example.com", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -104,8 +119,17 @@ func TestMonitorURLsEquivalentForState_Case(t *testing.T) {
 			if got := monitorURLsEquivalentForState(tc.monitorType, tc.api, tc.configured); got != tc.equal {
 				t.Fatal("equivalence must be symmetric")
 			}
-			if tc.equal && monitorURLForState(tc.monitorType, types.StringValue(tc.configured), tc.api).ValueString() != tc.configured {
-				t.Fatal("equivalent URL should preserve configured spelling in state")
+			wantState := tc.api
+			if tc.equal {
+				wantState = tc.configured
+			}
+			if got := monitorURLForState(tc.monitorType, types.StringValue(tc.configured), tc.api); got.ValueString() != wantState {
+				t.Fatalf("state URL = %s, want %q", got, wantState)
+			}
+			want := monComparable{Type: &tc.monitorType, URL: &tc.configured}
+			got := monComparable{Type: &tc.monitorType, URL: &tc.api}
+			if equalComparable(want, got) != tc.equal || (len(fieldsStillDifferent(want, got)) == 0) != tc.equal {
+				t.Fatalf("settle comparison disagrees with URL equivalence, want equal = %v", tc.equal)
 			}
 		})
 	}
@@ -119,17 +143,38 @@ func TestMonitorURLsEquivalentForState_Case(t *testing.T) {
 	}
 }
 
+func TestWarnMonitorURL_HostTargets(t *testing.T) {
+	t.Parallel()
+	for _, monitorType := range []string{MonitorTypePING, MonitorTypePORT, MonitorTypeUDP} {
+		for _, raw := range []string{"HTTPS://EXAMPLE.com", "example.com/Secret", "example.com?token=Secret", "example.com#Secret"} {
+			var diagnostics diag.Diagnostics
+			warnMonitorURL(monitorType, types.StringValue(raw), &diagnostics)
+			if diagnostics.HasError() || diagnostics.WarningsCount() != 1 ||
+				!strings.Contains(diagnostics[0].Detail(), "bare hostname") || strings.Contains(diagnostics[0].Detail(), "Secret") {
+				t.Fatalf("unexpected %s target warning for %q: %v", monitorType, raw, diagnostics)
+			}
+		}
+		for _, value := range []types.String{types.StringNull(), types.StringUnknown(), types.StringValue("EXAMPLE.com"), types.StringValue("[::1]:53")} {
+			var diagnostics diag.Diagnostics
+			warnMonitorURL(monitorType, value, &diagnostics)
+			if len(diagnostics) != 0 {
+				t.Fatalf("unexpected %s diagnostic for %s: %v", monitorType, value, diagnostics)
+			}
+		}
+	}
+}
+
 func TestWarnMonitorURLCase(t *testing.T) {
 	t.Parallel()
 	for _, value := range []types.String{types.StringNull(), types.StringUnknown(), types.StringValue("https://example.com/Path?Q=ABC"), types.StringValue("EXAMPLE.com"), types.StringValue("https://ΟΣ.com")} {
 		var diagnostics diag.Diagnostics
-		warnMonitorURLCase(value, &diagnostics)
+		warnMonitorURL(MonitorTypeHTTP, value, &diagnostics)
 		if len(diagnostics) != 0 {
 			t.Fatalf("unexpected diagnostic for %s: %v", value, diagnostics)
 		}
 	}
 	var diagnostics diag.Diagnostics
-	warnMonitorURLCase(types.StringValue("HTTPS://User:Secret@EXAMPLE.com/Private?Token=Secret#Fragment"), &diagnostics)
+	warnMonitorURL(MonitorTypeHTTP, types.StringValue("HTTPS://User:Secret@EXAMPLE.com/Private?Token=Secret#Fragment"), &diagnostics)
 	if diagnostics.HasError() || diagnostics.WarningsCount() != 1 {
 		t.Fatalf("expected one warning, got %v", diagnostics)
 	}
@@ -153,7 +198,7 @@ func TestWarnMonitorURLCase_MalformedBracketedHost(t *testing.T) {
 		"HTTPS://[::1@Secret]",
 	} {
 		var diagnostics diag.Diagnostics
-		warnMonitorURLCase(types.StringValue(raw), &diagnostics)
+		warnMonitorURL(MonitorTypeHTTP, types.StringValue(raw), &diagnostics)
 		if diagnostics.HasError() || diagnostics.WarningsCount() != 1 {
 			t.Fatalf("expected one warning for %q, got %v", raw, diagnostics)
 		}
@@ -166,7 +211,7 @@ func TestWarnMonitorURLCase_MalformedBracketedHost(t *testing.T) {
 func TestWarnMonitorURLCase_IPv6(t *testing.T) {
 	t.Parallel()
 	var diagnostics diag.Diagnostics
-	warnMonitorURLCase(types.StringValue("HTTPS://[2001:DB8::1]:8443/Private?Token=Secret"), &diagnostics)
+	warnMonitorURL(MonitorTypeHTTP, types.StringValue("HTTPS://[2001:DB8::1]:8443/Private?Token=Secret"), &diagnostics)
 	if diagnostics.HasError() || diagnostics.WarningsCount() != 1 {
 		t.Fatalf("expected one IPv6 warning, got %v", diagnostics)
 	}

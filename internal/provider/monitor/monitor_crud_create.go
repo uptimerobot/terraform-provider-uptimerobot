@@ -182,8 +182,8 @@ func (r *monitorResource) recoverMonitorCreatedDespiteError(
 }
 
 // findCandidateMonitors looks up monitors that could match createReq by
-// exact name (the API's name filter matches substrings), type, and URL (when
-// the request had one).
+// exact name (the API's name filter matches substrings), type, configured port
+// and URL (when the request had one).
 func (r *monitorResource) findCandidateMonitors(ctx context.Context, createReq *client.CreateMonitorRequest) ([]client.Monitor, error) {
 	monitors, err := r.client.GetMonitorsByName(ctx, createReq.Name)
 	if err != nil {
@@ -198,6 +198,10 @@ func (r *monitorResource) findCandidateMonitors(ctx context.Context, createReq *
 			continue
 		}
 		if !strings.EqualFold(m.Type, string(createReq.Type)) {
+			continue
+		}
+		// Different services on the same host can have equivalent URLs.
+		if createReq.Port > 0 && (m.Port == nil || *m.Port != createReq.Port) {
 			continue
 		}
 		if requestedURL != "" &&

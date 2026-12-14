@@ -100,9 +100,22 @@ func TestRecoverMonitorCreatedDespiteErrorAdopts(t *testing.T) {
 				Interval: 300,
 			},
 			listBody: `{"data":[
-				{"id":203,"friendlyName":"ping-prod","type":"PING","url":"example.com/health"}
+				{"id":203,"friendlyName":"ping-prod","type":"PING","url":"example.com"}
 			],"nextCursorId":null}`,
 			wantID: 203,
+		},
+		"404 on UDP create matches the configured port": {
+			createStatus: http.StatusNotFound,
+			createBody:   `{"message":"Monitor not found","code":"000-004"}`,
+			createReq: &client.CreateMonitorRequest{
+				Name: "udp-prod", Type: client.MonitorTypeUDP,
+				URL: "https://example.com/health", Port: 53, Interval: 300,
+			},
+			listBody: `{"data":[
+				{"id":204,"friendlyName":"udp-prod","type":"UDP","url":"example.com","port":53},
+				{"id":205,"friendlyName":"udp-prod","type":"UDP","url":"example.com/legacy","port":123}
+			],"nextCursorId":null}`,
+			wantID: 204,
 		},
 	}
 
