@@ -839,7 +839,10 @@ func TestAccMonitorResource_IsPaused_StartStop(t *testing.T) {
 				),
 			},
 			{
-				Config: testAccMonitorResourceConfigWithPause(name, &started),
+				// Let cached pre-pause responses expire before requesting the
+				// opposite state. Keep the post-apply refresh check strict.
+				PreConfig: func() { waitForMonitorResponseCacheExpiry(t) },
+				Config:    testAccMonitorResourceConfigWithPause(name, &started),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("uptimerobot_monitor.test", "is_paused", "false"),
 				),
@@ -1388,7 +1391,7 @@ func TestAccMonitorResource_SuccessHTTPResponseCodes(t *testing.T) {
 // TestAccMonitorResource_PortMonitorValidation tests that PORT monitors require a port number.
 func TestAccMonitorResource_PortMonitorValidation(t *testing.T) {
 	name := acctest.RandomWithPrefix("test-port-monitor")
-	url := provideracctest.UniqueURL(name)
+	url := provideracctest.UniqueDomain(name)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { provideracctest.PreCheck(t) },
@@ -2131,7 +2134,7 @@ func TestAcc_Monitor_DNS_IgnoreTimeoutAndGrace_And_PING_UsesTimeout(t *testing.T
 	dnsName := "acc-dns"
 	dnsDomain := provideracctest.UniqueDomain(dnsName)
 	pingName := "acc-ping"
-	pingURL := provideracctest.UniqueURL(pingName)
+	pingURL := provideracctest.UniqueDomain(pingName)
 	pingConfig := provideracctest.ProviderConfig() + fmt.Sprintf(`
 resource "uptimerobot_monitor" "ping" {
   name     = %q
@@ -2185,7 +2188,7 @@ resource "uptimerobot_monitor" "dns" {
 
 func TestAcc_Monitor_PING_CustomTimeout_SetAndUpdate(t *testing.T) {
 	name := acctest.RandomWithPrefix("acc-ping-timeout")
-	url := provideracctest.UniqueURL(name)
+	url := provideracctest.UniqueDomain(name)
 	res := "uptimerobot_monitor.test"
 
 	cfg10 := provideracctest.ProviderConfig() + fmt.Sprintf(`
@@ -3469,8 +3472,8 @@ resource "uptimerobot_monitor" "test" {
 func TestAcc_Monitor_Config_IPVersion_AllowedForPingAndPort(t *testing.T) {
 	pingName := acctest.RandomWithPrefix("acc-ping-ipv")
 	portName := acctest.RandomWithPrefix("acc-port-ipv")
-	pingURL := provideracctest.UniqueURL(pingName)
-	portURL := provideracctest.UniqueURL(portName)
+	pingURL := provideracctest.UniqueDomain(pingName)
+	portURL := provideracctest.UniqueDomain(portName)
 
 	cfgInitial := fmt.Sprintf(`
 resource "uptimerobot_monitor" "ping" {
@@ -4287,7 +4290,7 @@ resource "uptimerobot_monitor" "test" {
 // ever producing a perpetual diff on repeated plans.
 func TestAccMonitorResource_PortAlertCondition(t *testing.T) {
 	name := acctest.RandomWithPrefix("test-port-alert-condition")
-	url := provideracctest.UniqueURL(name)
+	url := provideracctest.UniqueDomain(name)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { provideracctest.PreCheck(t) },
