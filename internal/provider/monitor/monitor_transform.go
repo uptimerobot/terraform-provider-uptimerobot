@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -800,30 +799,44 @@ func monitorURLForState(monitorType string, configured types.String, apiURL stri
 	return types.StringValue(apiURL)
 }
 
+func usesHostTarget(monitorType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(monitorType)) {
+	case MonitorTypePING, MonitorTypePORT, MonitorTypeUDP:
+		return true
+	default:
+		return false
+	}
+}
+
 func monitorURLsEquivalentForState(monitorType, configuredURL, apiURL string) bool {
 	configuredURL = strings.TrimSpace(configuredURL)
 	apiURL = strings.TrimSpace(apiURL)
-	switch strings.ToUpper(strings.TrimSpace(monitorType)) {
-	case MonitorTypePING, MonitorTypePORT:
-		configuredTarget := monitorURLTargetWithoutScheme(configuredURL)
-		apiTarget := monitorURLTargetWithoutScheme(apiURL)
-		if configuredTarget != configuredURL || apiTarget != apiURL {
-			// A scheme-prefixed target can be read back without its scheme,
-			// including legacy bare targets whose host casing is still intact.
-			// Give both targets a comparison-only scheme to normalize their hosts.
-			return normalizeMonitorURLCase("http://"+configuredTarget) == normalizeMonitorURLCase("http://"+apiTarget)
-		}
-		// The API does not normalize bare-versus-bare targets.
-		return configuredTarget == apiTarget
-	default:
+	if !usesHostTarget(monitorType) {
 		return normalizeMonitorURLCase(configuredURL) == normalizeMonitorURLCase(apiURL)
 	}
+
+	// Legacy rows can still include a scheme or path, so trim both sides.
+	configuredTarget, configuredScheme := monitorHostTarget(configuredURL)
+	apiTarget, apiScheme := monitorHostTarget(apiURL)
+	if configuredTarget == "" || apiTarget == "" {
+		// Do not match unrelated malformed targets just because both lack a host.
+		return configuredURL == apiURL
+	}
+	if configuredScheme || apiScheme {
+		// Normalize ASCII host case only when either side had a scheme.
+		return normalizeMonitorURLCase("http://"+configuredTarget) == normalizeMonitorURLCase("http://"+apiTarget)
+	}
+	return configuredTarget == apiTarget
 }
+
+const monitorSchemePattern = `[a-zA-Z][a-zA-Z\d+.-]*://`
+
+var monitorURLScheme = regexp.MustCompile("^" + monitorSchemePattern)
 
 // Match the API's scheme/userinfo/host/rest split without parsing and reserializing
 // the URL, which could change escaping or other case-sensitive components.
 // A backslash ends the authority, just like the API's WHATWG-compatible split.
-var monitorURLParts = regexp.MustCompile(`^([a-zA-Z][a-zA-Z\d+.-]*://)([^/?#\\]*@)?(\[[^\]]*\]|[^/?#:@\\]*)([\s\S]*)$`)
+var monitorURLParts = regexp.MustCompile(`^(` + monitorSchemePattern + `)([^/?#\\]*@)?(\[[^\]]*\]|[^/?#:@\\]*)([\s\S]*)$`)
 
 func normalizeMonitorURLCase(raw string) string {
 	parts := monitorURLParts.FindStringSubmatch(raw)
@@ -840,17 +853,15 @@ func normalizeMonitorURLCase(raw string) string {
 	return strings.ToLower(parts[1]) + parts[2] + string(host) + parts[4]
 }
 
-func monitorURLTargetWithoutScheme(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
+// monitorHostTarget mirrors the API's toHostTarget on a trimmed URL.
+// Keep inline ports and IPv6 brackets exactly as supplied.
+func monitorHostTarget(raw string) (target string, hasScheme bool) {
+	scheme := monitorURLScheme.FindString(raw)
+	target = raw[len(scheme):]
+	if end := strings.IndexAny(target, "/?#"); end >= 0 {
+		target = target[:end]
 	}
-
-	parsed, err := url.Parse(raw)
-	if err == nil && parsed.Scheme != "" && parsed.Host != "" {
-		return parsed.Host + parsed.RequestURI()
-	}
-	return raw
+	return target, scheme != ""
 }
 
 // setStringsRespectingShape keeps empty-set vs null consistent with user's intent.

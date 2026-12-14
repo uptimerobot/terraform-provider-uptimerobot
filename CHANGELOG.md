@@ -1,5 +1,12 @@
 ## Unreleased
 
+## 1.15.2 — 2026-12-14
+
+### Fixed
+
+- PING, PORT and UDP monitors now compare `url` using the host and any inline port that UptimeRobot stores. A scheme, path, query or fragment no longer causes inconsistent results after creation, update timeouts or recurring plan changes. Terraform keeps the configured URL in state and warns at plan time when parts of it are ignored.
+- Monitor data source URL filters use the same comparison. If several monitors share a target, add a name or ID to the single-monitor lookup. Recovery after an ambiguous create also checks the configured `port` before adopting a monitor.
+
 ## 1.15.1 — 2026-12-09
 
 ### Fixed

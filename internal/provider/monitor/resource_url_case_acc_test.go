@@ -11,9 +11,50 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
-	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	provideracctest "github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/acctest"
 )
+
+func TestAccMonitorResource_HostTargets(t *testing.T) {
+	for _, tc := range []struct{ monitorType, settings string }{
+		{"PING", ""},
+		{"PORT", "port = 443"},
+		{"UDP", `port = 53
+  config = { udp = { packet_loss_threshold = 100 } }`},
+	} {
+		t.Run(tc.monitorType, func(t *testing.T) {
+			name := provideracctest.RandomName("acc-host")
+			host := provideracctest.UniqueDomain(name)
+			nextHost := provideracctest.UniqueDomain(name + "-new")
+			config := func(name, host string) string {
+				return provideracctest.ProviderConfig() + fmt.Sprintf(`
+resource "uptimerobot_monitor" "test" {
+  name     = %q
+  type     = %q
+  url      = "https://%s/health"
+  interval = 300
+  %s
+}
+`, name, tc.monitorType, host, tc.settings)
+			}
+			var createdID string
+			check := func(host string) resource.TestCheckFunc {
+				return checkMonitorURL(t, &createdID, "https://"+host+"/health", host)
+			}
+			updated := config(name+"-renamed", nextHost)
+			resource.Test(t, resource.TestCase{
+				PreCheck:                 func() { provideracctest.PreCheck(t) },
+				ProtoV6ProviderFactories: provideracctest.ProtoV6ProviderFactories,
+				CheckDestroy:             provideracctest.CheckMonitorDestroy,
+				Steps: []resource.TestStep{
+					{Config: config(name, host), Check: check(host)},
+					{Config: config(name+"-renamed", host), Check: check(host)},
+					{Config: updated, Check: check(nextHost)},
+					{Config: updated, PlanOnly: true},
+				},
+			})
+		})
+	}
+}
 
 func TestAccMonitorResource_URLCase(t *testing.T) {
 	for _, createUppercase := range []bool{false, true} {
@@ -23,35 +64,17 @@ func TestAccMonitorResource_URLCase(t *testing.T) {
 		}
 		t.Run(label, func(t *testing.T) {
 			name := provideracctest.RandomName("acc-url-case")
-			lowerURL := provideracctest.UniqueURL(name)
-			upperURL := strings.Replace(lowerURL, "https://example.com", "HTTPS://ExAmPlE.com", 1)
+			// A unique path alone can also match a host-only monitor on example.com.
+			host := provideracctest.UniqueDomain(name)
+			lowerURL := "https://" + host + "/Health"
+			upperURL := "HTTPS://" + strings.ToUpper(host) + "/Health"
 			createURL := lowerURL
 			if createUppercase {
 				createURL = upperURL
 			}
 			var createdID string
 			check := func(url string) resource.TestCheckFunc {
-				return resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr("uptimerobot_monitor.test", "url", url),
-					func(state *terraform.State) error {
-						id := state.RootModule().Resources["uptimerobot_monitor.test"].Primary.ID
-						if createdID == "" {
-							createdID = id
-						}
-						monitorID, err := strconv.ParseInt(id, 10, 64)
-						if err != nil {
-							return err
-						}
-						monitor, err := provideracctest.APIClient().GetMonitor(t.Context(), monitorID)
-						if err != nil {
-							return err
-						}
-						if monitor.URL != lowerURL {
-							return fmt.Errorf("API URL = %q, want %q", monitor.URL, lowerURL)
-						}
-						return resource.TestCheckResourceAttr("uptimerobot_monitor.test", "id", createdID)(state)
-					},
-				)
+				return checkMonitorURL(t, &createdID, url, lowerURL)
 			}
 			lookupConfig := testAccMonitorResourceConfigWithURL(name+"-updated", upperURL) + fmt.Sprintf(`
 data "uptimerobot_monitor" "by_url" {
@@ -88,6 +111,33 @@ data "uptimerobot_monitors" "by_url" {
 			})
 		})
 	}
+}
+
+func checkMonitorURL(t *testing.T, createdID *string, configured, stored string) resource.TestCheckFunc {
+	t.Helper()
+	const addr = "uptimerobot_monitor.test"
+	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttr(addr, "url", configured),
+		resource.TestCheckResourceAttrWith(addr, "id", func(id string) error {
+			if *createdID == "" {
+				*createdID = id
+			} else if id != *createdID {
+				return fmt.Errorf("monitor replaced: ID changed from %s to %s", *createdID, id)
+			}
+			monitorID, err := strconv.ParseInt(id, 10, 64)
+			if err != nil {
+				return err
+			}
+			monitor, err := provideracctest.APIClient().GetMonitor(t.Context(), monitorID)
+			if err != nil {
+				return err
+			}
+			if monitor.URL != stored {
+				return fmt.Errorf("API URL = %q, want %q", monitor.URL, stored)
+			}
+			return nil
+		}),
+	)
 }
 
 // URL-only lookups read the unfiltered list, which has a separate API cache from
