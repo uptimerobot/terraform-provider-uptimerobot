@@ -78,7 +78,10 @@ func TestStabilizeMonitorReadSnapshot_WaitsForStalePortAlertCondition(t *testing
 		PortAlertCondition: types.StringValue(PortAlertConditionOpen),
 	}
 
-	got := r.stabilizeMonitorReadSnapshot(context.Background(), 42, state, stale, false)
+	got, err := r.stabilizeMonitorReadSnapshot(context.Background(), 42, state, stale, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if got == nil || got.PortAlertCondition == nil || *got.PortAlertCondition != PortAlertConditionOpen {
 		t.Fatalf("expected the settled read with portAlertCondition OPEN, got %#v", got)

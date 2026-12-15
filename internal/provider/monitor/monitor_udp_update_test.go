@@ -61,6 +61,7 @@ func TestMonitorUpdate_UDPPayloadWhitespace(t *testing.T) {
 						return
 					}
 					sent = *update.Config.UDP.Payload
+					reads = 0 // Count only post-update reads for the stale response window.
 				case http.MethodGet:
 					reads++
 				default:

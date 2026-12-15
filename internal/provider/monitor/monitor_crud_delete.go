@@ -29,6 +29,13 @@ func (r *monitorResource) Delete(ctx context.Context, req resource.DeleteRequest
 		return
 	}
 
+	if _, err := r.getManagedMonitor(ctx, id, state.Type.ValueString()); err != nil {
+		if !client.IsNotFound(err) {
+			resp.Diagnostics.AddError("Could not verify monitor before deletion", err.Error())
+		}
+		return
+	}
+
 	// Delete and wait. It will treat NotFound as success. Any error here keeps resource in state.
 	if err := r.deleteMonitorAndWait(ctx, id, deleteWaitTimeout); err != nil {
 		resp.Diagnostics.AddError("Timed out or failed deleting monitor", err.Error())

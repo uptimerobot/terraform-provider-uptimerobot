@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -52,8 +53,15 @@ func (r *monitorResource) waitMonitorSettled(
 	}
 	consecutiveMatches := 0
 
+	var expectedType string
+	if want.Type != nil {
+		expectedType = *want.Type
+	}
 	for attempt := 0; ; attempt++ {
-		m, err := r.client.GetMonitor(ctx, id)
+		m, err := r.getManagedMonitor(ctx, id, expectedType)
+		if errors.Is(err, errMonitorIdentity) {
+			return nil, err
+		}
 		if err == nil {
 			last = m
 			got := buildComparableFromAPI(m)
