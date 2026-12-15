@@ -23,6 +23,7 @@ import (
 	"github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/psp"
 	"github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/pspannouncement"
 	"github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/tag"
+	"github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/thirdparty"
 )
 
 // Ensure ScaffoldingProvider satisfies various provider interfaces.
@@ -117,6 +118,7 @@ func (p *UptimeRobotProvider) Resources(ctx context.Context) []func() resource.R
 		maintenancewindow.NewResource,
 		integration.NewResource,
 		alertcontact.NewResource,
+		thirdparty.NewResource,
 	}
 }
 
@@ -136,6 +138,8 @@ func (p *UptimeRobotProvider) DataSources(ctx context.Context) []func() datasour
 		pspannouncement.NewDataSource,
 		tag.NewDataSource,
 		tag.NewListDataSource,
+		thirdparty.NewDataSource,
+		thirdparty.NewListDataSource,
 	}
 }
 

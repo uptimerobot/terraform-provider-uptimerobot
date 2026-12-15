@@ -75,6 +75,16 @@ Or use
 ### Single test execution
 `go test ./internal/provider/monitor -tags=acceptance -run '^TestAcc_Monitor_NameURL_HTMLNormalization$' -v -timeout 60m -p=1 -parallel=1`
 
+### Third-party monitor acceptance tests
+
+Run the Terraform lifecycle against a local v3 test server without API credentials.
+
+```sh
+TF_ACC=1 go test -tags=acceptance ./internal/provider/thirdparty -run '^TestAccThirdPartyMonitorLocal' -v -count=1
+```
+
+The optional `TestAccThirdPartyMonitorLive` creates, imports, updates and deletes a real monitor. Use a dedicated paid test account with an unused third-party monitor slot and an untracked service with components. Confirm that the v3 endpoint supports `createOnly` and preserves omitted settings on PATCH. Set `UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID` to the catalog ID reserved for this test along with `UPTIMEROBOT_API_KEY` and `TF_ACC=1`. The test skips if the service is already tracked.
+
 ## Debugging
 - Terraform/OpenTofu logs:
 `TF_LOG=TRACE terraform plan`

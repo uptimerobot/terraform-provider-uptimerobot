@@ -133,7 +133,7 @@ Common monitoring intervals:
 
 Before running `terraform import`, add an `uptimerobot_monitor` resource block at the address you want to use. Import the monitor by its numeric ID, then adjust the block to match its settings and run `terraform plan` to review any differences.
 
-`uptimerobot_monitor` cannot manage third-party service monitors. If you imported one with an earlier provider version, see [Remove a previous third-party import](#remove-a-previous-third-party-import).
+Use `uptimerobot_third_party_monitor` for third-party service monitors. If you imported one with an earlier provider version, see [Remove a previous third-party import](#remove-a-previous-third-party-import).
 
 For a resource block named `example`, use the following command.
 
@@ -159,6 +159,12 @@ To leave the remote monitor running, remove only its Terraform binding.
 terraform state rm -dry-run 'module.status["prod"].uptimerobot_monitor.monitors["vendor"]'
 ```
 
-Confirm that the preview selects only the intended monitor. Then repeat the command without `-dry-run` and run `terraform plan`. Check that Terraform will neither recreate the third-party monitor nor replace or destroy other monitors before applying any changes.
+Confirm that the preview selects only the intended monitor. Then repeat the command without `-dry-run`. To manage the same monitor in Terraform, add an `uptimerobot_third_party_monitor` block with its catalog `provider_id`, then import its existing monitor ID at the new address.
+
+```bash
+terraform import uptimerobot_third_party_monitor.example 800123456
+```
+
+Run `terraform plan` after the import or after removing the old binding if you want to leave the monitor unmanaged. Check that Terraform will neither recreate the third-party monitor nor replace or destroy other monitors before applying any changes.
 
 {{ .SchemaMarkdown | trimspace }}

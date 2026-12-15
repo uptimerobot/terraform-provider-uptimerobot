@@ -115,6 +115,7 @@ resource "uptimerobot_psp" "main_status" {
 Detailed documentation for the resources supported by this provider can be found in the `docs/resources/` directory or by clicking the links below:
 
 - [uptimerobot_monitor](docs/resources/monitor.md)
+- [uptimerobot_third_party_monitor](docs/resources/third_party_monitor.md)
 - [uptimerobot_maintenance_window](docs/resources/maintenance_window.md)
 - [uptimerobot_integration](docs/resources/integration.md)
 - [uptimerobot_psp](docs/resources/psp.md)
@@ -137,6 +138,8 @@ Detailed documentation for the data sources supported by this provider can be fo
 - [uptimerobot_psp_announcement](docs/data-sources/psp_announcement.md)
 - [uptimerobot_tag](docs/data-sources/tag.md)
 - [uptimerobot_tags](docs/data-sources/tags.md)
+- [uptimerobot_third_party_services](docs/data-sources/third_party_services.md)
+- [uptimerobot_third_party_service](docs/data-sources/third_party_service.md)
 
 ## Developing the Provider
 
