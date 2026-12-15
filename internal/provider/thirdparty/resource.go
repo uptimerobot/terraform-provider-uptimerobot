@@ -146,7 +146,7 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 	// Reject concurrent edits to managed fields instead of overwriting them
 	// or polling for an unchanged field that was never part of the PATCH.
 	pending := desired.differences(observed)
-	for _, field := range state.differences(observed) {
+	for _, field := range changedSettings(state, observed) {
 		if slices.Contains(pending, field) {
 			resp.Diagnostics.AddError("Third-party monitor changed since planning", fmt.Sprintf("Monitor %d has a different %s setting. Refresh and review a new plan before applying.", current.ID, field))
 			return

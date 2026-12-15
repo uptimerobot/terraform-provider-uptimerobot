@@ -343,20 +343,56 @@ func TestDeleteRequiresConfirmedAbsence(t *testing.T) {
 }
 
 func TestRejectConcurrentGroupChange(t *testing.T) {
-	r := testResource(t, func(w http.ResponseWriter, req *http.Request) {
-		assert.Equal(t, http.MethodGet, req.Method)
-		_, _ = io.WriteString(w, `{"groupId":32,`+existing[1:])
-	})
-	state := testState(t)
-	require.Empty(t, state.SetAttribute(t.Context(), path.Root("group_id"), types.Int64Value(31)))
-	config := exampleConfig()
-	config.GroupID = types.Int64Value(0)
-	plan := testPlan(t, config)
-	resp := resource.UpdateResponse{State: tfsdk.State(plan)}
-	r.Update(t.Context(), resource.UpdateRequest{State: state, Config: tfsdk.Config(plan), Plan: plan}, &resp)
-	require.True(t, resp.Diagnostics.HasError())
-	require.Contains(t, resp.Diagnostics[0].Detail(), "group_id")
-	require.True(t, state.Raw.Equal(resp.State.Raw))
+	for _, tc := range []struct {
+		name  string
+		prior types.Int64
+		want  int64
+	}{
+		{"clear existing group", types.Int64Value(31), 0},
+		{"clear after null prior group", types.Int64Null(), 0},
+		{"assign after null prior group", types.Int64Null(), 31},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testResource(t, func(w http.ResponseWriter, req *http.Request) {
+				if req.Method != http.MethodGet {
+					t.Errorf("unexpected %s after group change", req.Method)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_, _ = io.WriteString(w, `{"groupId":32,`+existing[1:])
+			})
+			state := testState(t)
+			require.Empty(t, state.SetAttribute(t.Context(), path.Root("group_id"), tc.prior))
+			config := exampleConfig()
+			config.GroupID = types.Int64Value(tc.want)
+			plan := testPlan(t, config)
+			resp := resource.UpdateResponse{State: tfsdk.State(plan)}
+			r.Update(t.Context(), resource.UpdateRequest{State: state, Config: tfsdk.Config(plan), Plan: plan}, &resp)
+			require.True(t, resp.Diagnostics.HasError())
+			require.Contains(t, resp.Diagnostics[0].Detail(), "group_id")
+			require.True(t, state.Raw.Equal(resp.State.Raw))
+		})
+	}
+}
+
+func TestUpdateAcceptsConcurrentGroupMatchingPlanOrUnmanaged(t *testing.T) {
+	for _, group := range []types.Int64{types.Int64Value(32), types.Int64Null()} {
+		t.Run(group.String(), func(t *testing.T) {
+			r := testResource(t, func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, http.MethodGet, req.Method)
+				_, _ = io.WriteString(w, `{"groupId":32,`+existing[1:])
+			})
+			config := exampleConfig()
+			config.GroupID = group
+			plan := testPlan(t, config)
+			resp := resource.UpdateResponse{}
+			r.Update(t.Context(), resource.UpdateRequest{State: testState(t), Config: tfsdk.Config(plan), Plan: plan}, &resp)
+			require.False(t, resp.Diagnostics.HasError())
+			var current types.Int64
+			require.Empty(t, resp.State.GetAttribute(t.Context(), path.Root("group_id"), &current))
+			require.Equal(t, types.Int64Value(32), current)
+		})
+	}
 }
 
 func TestDesiredGroupNeedsExplicitConfirmation(t *testing.T) {

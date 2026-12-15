@@ -50,8 +50,8 @@ func parseID(value string) (int64, error) {
 	return id, nil
 }
 
-// Use planned values for managed fields, including lifecycle.ignore_changes.
-// Omitted computed settings do not belong in a write or a convergence check.
+// Keep only the settings managed by config. Apply this to the plan to respect
+// lifecycle.ignore_changes and to API results when checking convergence.
 func (plan monitorModel) requested(config monitorModel) monitorModel {
 	if config.GroupID.IsNull() {
 		plan.GroupID = config.GroupID
@@ -145,20 +145,26 @@ func stateFromAPI(m *client.ThirdPartyMonitor) monitorModel {
 }
 
 func (config monitorModel) differences(actual monitorModel) []string {
+	return changedSettings(config, actual.requested(config))
+}
+
+// Compare snapshots without treating null as an omitted setting. In particular,
+// a monitor with no group in state may have joined one since planning.
+func changedSettings(before, after monitorModel) []string {
 	var fields []string
-	if !config.GroupID.IsNull() && !config.GroupID.Equal(actual.GroupID) {
+	if !before.GroupID.Equal(after.GroupID) {
 		fields = append(fields, "group_id")
 	}
-	if !config.ComponentIDs.IsNull() && !config.ComponentIDs.Equal(actual.ComponentIDs) {
+	if !before.ComponentIDs.Equal(after.ComponentIDs) {
 		fields = append(fields, "component_ids")
 	}
-	if !config.AssignedAlertContacts.IsNull() && !config.AssignedAlertContacts.Equal(actual.AssignedAlertContacts) {
+	if !before.AssignedAlertContacts.Equal(after.AssignedAlertContacts) {
 		fields = append(fields, "assigned_alert_contacts")
 	}
-	if !config.Notify.IsNull() && !config.Notify.Equal(actual.Notify) {
+	if !before.Notify.Equal(after.Notify) {
 		fields = append(fields, "notify")
 	}
-	if maintenance := config.MaintenanceNotificationsEnabled; !maintenance.IsNull() && !maintenance.Equal(actual.MaintenanceNotificationsEnabled) {
+	if !before.MaintenanceNotificationsEnabled.Equal(after.MaintenanceNotificationsEnabled) {
 		fields = append(fields, "maintenance_notifications_enabled")
 	}
 	return fields

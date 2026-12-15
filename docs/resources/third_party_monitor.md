@@ -91,7 +91,7 @@ resource "uptimerobot_third_party_monitor" "actions" {
 ## Updating settings
 
 - Changing `provider_id` replaces the monitor. Terraform updates group membership, component IDs, alert contacts and notification settings in place.
-- Use `group_id` with an API v3 endpoint that supports group assignment for third-party monitors. Choose an accessible monitor group in the same account. Omit the attribute to use the default group on creation or keep the current membership on updates and after import. Use `group_id = 0` to move the monitor back to the default group.
+- Use `group_id` with an API v3 endpoint that supports group assignment for third-party monitors. A nonzero `group_id` requires a plan with monitor groups and access to that group in the same account. Omit the attribute to use the default group on creation or keep the current membership on updates and after import. Use `group_id = 0` to return to the default group, even on a plan without monitor groups.
 - Third-party monitors cannot be paused. A bulk pause or start request targeting a group containing one of these monitors will fail for the whole selection.
 - Omit `component_ids`, `assigned_alert_contacts`, `notify` or `maintenance_notifications_enabled` to preserve that setting on an existing monitor. Set `component_ids = []` to track the whole service or `assigned_alert_contacts = []` to detach every contact.
 - When creating a monitor without `notify`, UptimeRobot defaults to `major` when tracking a whole service with more than 100 active leaf components and `all` otherwise. An explicit list excludes future components.
