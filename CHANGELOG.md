@@ -2,8 +2,8 @@
 
 ### Added
 
-- Added `uptimerobot_third_party_monitor` to create or import third-party service monitors and manage their component selection, alert contacts, incident notifications and maintenance notifications. Creation requires API v3 support for `createOnly`. If the service is already tracked, import the existing monitor by monitor ID.
-- Added `uptimerobot_third_party_services` to search the service catalog and `uptimerobot_third_party_service` to look up available components by provider ID.
+- Added `uptimerobot_third_party_monitor` to create or import third-party service monitors and manage their group, component selection, alert contacts, incident notifications and maintenance notifications. Set `group_id` to move a monitor in place or use `0` to return it to the default group. Creation requires API v3 support for `createOnly`. If the service is already tracked, import the existing monitor by monitor ID.
+- Added `uptimerobot_third_party_services` to search by service or component name. Omit `search` to list the full catalog. Use `uptimerobot_third_party_service` to look up available components by provider ID.
 
 ### Fixed
 

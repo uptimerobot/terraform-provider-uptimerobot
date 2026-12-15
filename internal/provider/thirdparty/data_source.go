@@ -44,23 +44,23 @@ func (d *serviceDataSource) Metadata(_ context.Context, req datasource.MetadataR
 
 func (d *servicesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Searches the UptimeRobot third-party service catalog by service or component name.",
+		MarkdownDescription: "Lists the third-party service catalog or searches by service or component name.",
 		Attributes: map[string]schema.Attribute{
 			"search": schema.StringAttribute{
-				Required: true, Description: "Search term, from 1 to 100 characters.",
+				Optional: true, Description: "Search term, from 1 to 100 characters. Omit to list all eligible services.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 100),
 					stringvalidator.RegexMatches(regexp.MustCompile(`^[^\p{Cc}]*[^\p{Cc}\p{Z}][^\p{Cc}]*$`), "Provide a nonblank search term without control characters."),
 				},
 			},
 			"services": schema.ListNestedAttribute{
-				Computed: true, Description: "Matching services in API search order. An empty list means no matches.",
+				Computed: true, Description: "All eligible services in ascending provider ID order, or matching services in API search order.",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"provider_id":            schema.Int64Attribute{Computed: true, Description: "Numeric catalog ID for this service."},
 					"name":                   schema.StringAttribute{Computed: true, Description: "Service name."},
-					"status_page_url":        schema.StringAttribute{Computed: true, Description: "Service status page URL."},
-					"state":                  schema.StringAttribute{Computed: true, Description: "Current service state."},
-					"is_tracked":             schema.BoolAttribute{Computed: true, Description: "Whether this account already monitors the service. Changes can take up to a minute to appear."},
+					"status_page_url":        schema.StringAttribute{Computed: true, Description: "Service status page URL, available only for search results."},
+					"state":                  schema.StringAttribute{Computed: true, Description: "Current service state, available only for search results."},
+					"is_tracked":             schema.BoolAttribute{Computed: true, Description: "Whether this account already monitors the service. Search results can take up to a minute to reflect changes."},
 					"matched_component_id":   schema.Int64Attribute{Computed: true, Description: "ID of the matching component, if any."},
 					"matched_component_name": schema.StringAttribute{Computed: true, Description: "Name of the matching component, if any."},
 				}},
@@ -72,8 +72,8 @@ func (d *servicesDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 type searchResult struct {
 	ProviderID           int64        `tfsdk:"provider_id"`
 	Name                 string       `tfsdk:"name"`
-	StatusPageURL        string       `tfsdk:"status_page_url"`
-	State                string       `tfsdk:"state"`
+	StatusPageURL        types.String `tfsdk:"status_page_url"`
+	State                types.String `tfsdk:"state"`
 	IsTracked            bool         `tfsdk:"is_tracked"`
 	MatchedComponentID   types.Int64  `tfsdk:"matched_component_id"`
 	MatchedComponentName types.String `tfsdk:"matched_component_name"`
@@ -88,17 +88,27 @@ func (d *servicesDataSource) Read(ctx context.Context, req datasource.ReadReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	matches, err := d.client.SearchThirdPartyProviders(ctx, strings.TrimSpace(result.Search.ValueString()))
+	var matches []client.ThirdPartyProvider
+	var err error
+	if result.Search.IsNull() {
+		matches, err = d.client.ListThirdPartyProviders(ctx)
+	} else {
+		matches, err = d.client.SearchThirdPartyProviders(ctx, strings.TrimSpace(result.Search.ValueString()))
+	}
 	if err != nil {
-		resp.Diagnostics.AddError("Error searching third-party services", err.Error())
+		resp.Diagnostics.AddError("Error reading third-party services", err.Error())
 		return
 	}
 	result.Services = make([]searchResult, 0, len(matches))
 	for _, p := range matches {
-		item := searchResult{ProviderID: p.ID, Name: p.Name, StatusPageURL: p.StatusPageURL, State: p.State, IsTracked: *p.IsTracked}
-		if c := p.MatchedComponent; c != nil {
-			item.MatchedComponentID = types.Int64Value(c.ID)
-			item.MatchedComponentName = types.StringValue(c.Name)
+		item := searchResult{ProviderID: p.ID, Name: p.Name, IsTracked: *p.IsTracked}
+		if !result.Search.IsNull() {
+			item.StatusPageURL = types.StringValue(p.StatusPageURL)
+			item.State = types.StringValue(p.State)
+			if c := p.MatchedComponent; c != nil {
+				item.MatchedComponentID = types.Int64Value(c.ID)
+				item.MatchedComponentName = types.StringValue(c.Name)
+			}
 		}
 		result.Services = append(result.Services, item)
 	}

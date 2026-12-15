@@ -2,14 +2,14 @@
 page_title: "uptimerobot_third_party_monitor Resource - uptimerobot"
 subcategory: ""
 description: |-
-  Tracks a third-party service or selected components and manages its alert contacts and incident notifications.
+  Tracks a third-party service or selected components and manages its group, alert contacts and notification settings.
 ---
 
 # uptimerobot_third_party_monitor (Resource)
 
-Tracks a third-party service or selected components and manages its alert contacts and incident notifications.
+Tracks a third-party service or selected components and manages its group, alert contacts and notification settings.
 
-Use `uptimerobot_third_party_services` to find the numeric catalog ID and `uptimerobot_third_party_service` to list its components. UptimeRobot supplies the name and status page URL. API v3 does not support group assignment for this monitor type.
+Use `uptimerobot_third_party_services` to find the numeric catalog ID and `uptimerobot_third_party_service` to list its components. UptimeRobot supplies the name and status page URL.
 
 ## API requirements
 
@@ -32,7 +32,7 @@ resource "uptimerobot_third_party_monitor" "example" {
 }
 ```
 
-### Track selected components
+### Track selected components in a group
 
 Check the catalog names for your service and component. The precondition prevents an empty search result from silently expanding monitoring to the whole service.
 
@@ -59,7 +59,12 @@ locals {
   ]
 }
 
+resource "uptimerobot_monitor_group" "vendors" {
+  name = "External services"
+}
+
 resource "uptimerobot_third_party_monitor" "actions" {
+  group_id      = tonumber(uptimerobot_monitor_group.vendors.id)
   provider_id   = data.uptimerobot_third_party_service.github.provider_id
   component_ids = local.actions_ids
 
@@ -85,7 +90,9 @@ resource "uptimerobot_third_party_monitor" "actions" {
 
 ## Updating settings
 
-- Changing `provider_id` replaces the monitor. Terraform updates component IDs, alert contacts and notification settings in place.
+- Changing `provider_id` replaces the monitor. Terraform updates group membership, component IDs, alert contacts and notification settings in place.
+- Use `group_id` with an API v3 endpoint that supports group assignment for third-party monitors. A nonzero `group_id` requires a plan with monitor groups and access to that group in the same account. Omit the attribute to use the default group on creation or keep the current membership on updates and after import. Use `group_id = 0` to return to the default group, even on a plan without monitor groups.
+- Third-party monitors cannot be paused. A bulk pause or start request targeting a group containing one of these monitors will fail for the whole selection.
 - Omit `component_ids`, `assigned_alert_contacts`, `notify` or `maintenance_notifications_enabled` to preserve that setting on an existing monitor. Set `component_ids = []` to track the whole service or `assigned_alert_contacts = []` to detach every contact.
 - When creating a monitor without `notify`, UptimeRobot defaults to `major` when tracking a whole service with more than 100 active leaf components and `all` otherwise. An explicit list excludes future components.
 - Nonzero contact thresholds and recurrence intervals require a plan with advanced notifications. On other plans use zero for both values.
@@ -138,6 +145,7 @@ terraform plan
 
 - `assigned_alert_contacts` (Attributes Set) Alert contacts or integrations. Omission inherits the account default on creation and preserves assignments on update. Use `[]` to remove every assignment. (see [below for nested schema](#nestedatt--assigned_alert_contacts))
 - `component_ids` (Set of Number) Component IDs from `uptimerobot_third_party_service`. Use `[]` for the whole service. Omission tracks the whole service on creation and preserves the existing selection on updates.
+- `group_id` (Number) Monitor group ID. Use `0` for the default group. Omission uses the default group on creation and preserves the existing group on update.
 - `maintenance_notifications_enabled` (Boolean) Notify on scheduled maintenance and updates. Defaults to enabled on creation. Omit to keep the current setting. Explicit changes on creation require a follow-up update.
 - `notify` (Attributes) Incident notification settings. Omission uses the service defaults on creation and preserves current settings on updates. (see [below for nested schema](#nestedatt--notify))
 

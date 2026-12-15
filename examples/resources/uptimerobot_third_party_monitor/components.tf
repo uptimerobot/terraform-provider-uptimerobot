@@ -20,7 +20,12 @@ locals {
   ]
 }
 
+resource "uptimerobot_monitor_group" "vendors" {
+  name = "External services"
+}
+
 resource "uptimerobot_third_party_monitor" "actions" {
+  group_id      = tonumber(uptimerobot_monitor_group.vendors.id)
   provider_id   = data.uptimerobot_third_party_service.github.provider_id
   component_ids = local.actions_ids
 

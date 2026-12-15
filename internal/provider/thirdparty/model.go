@@ -50,9 +50,12 @@ func parseID(value string) (int64, error) {
 	return id, nil
 }
 
-// Use planned values for managed fields, including lifecycle.ignore_changes.
-// Omitted computed settings do not belong in a write or a convergence check.
+// Keep only the settings managed by config. Apply this to the plan to respect
+// lifecycle.ignore_changes and to API results when checking convergence.
 func (plan monitorModel) requested(config monitorModel) monitorModel {
+	if config.GroupID.IsNull() {
+		plan.GroupID = config.GroupID
+	}
 	if config.ComponentIDs.IsNull() {
 		plan.ComponentIDs = config.ComponentIDs
 	}
@@ -72,6 +75,11 @@ func (plan monitorModel) changes(ctx context.Context, prior monitorModel, diags 
 	var changes client.ThirdPartyChanges
 	if plan.ProviderID.ValueInt64() < 1 || plan.ProviderID.ValueInt64() > maxID {
 		diags.AddAttributeError(path.Root("provider_id"), "Invalid provider ID", "A known positive catalog ID is required before applying.")
+	}
+	if plan.GroupID.IsUnknown() || plan.GroupID.ValueInt64() < 0 || plan.GroupID.ValueInt64() > maxID {
+		diags.AddAttributeError(path.Root("group_id"), "Invalid monitor group", "A configured group ID must be known and non-negative before applying.")
+	} else if !plan.GroupID.IsNull() && !plan.GroupID.Equal(prior.GroupID) {
+		changes.GroupID = plan.GroupID.ValueInt64Pointer()
 	}
 	if !plan.ComponentIDs.IsNull() && !plan.ComponentIDs.Equal(prior.ComponentIDs) {
 		ids := []int64{}
@@ -123,7 +131,8 @@ func stateFromAPI(m *client.ThirdPartyMonitor) monitorModel {
 	}
 	return monitorModel{
 		ID: types.StringValue(strconv.FormatInt(m.ID, 10)), ProviderID: types.Int64Value(svc.ProviderID),
-		Name: types.StringValue(m.Name), StatusPageURL: types.StringValue(m.URL),
+		GroupID: types.Int64PointerValue(m.GroupID),
+		Name:    types.StringValue(m.Name), StatusPageURL: types.StringValue(m.URL),
 		CurrentState: types.StringValue(svc.CurrentState), NeedsReview: types.BoolPointerValue(svc.NeedsReview),
 		MaintenanceNotificationsEnabled: types.BoolValue(svc.MaintenanceNotificationsEnabled == nil || *svc.MaintenanceNotificationsEnabled),
 		Notify: types.ObjectValueMust(notifyTypes, map[string]attr.Value{
@@ -136,17 +145,26 @@ func stateFromAPI(m *client.ThirdPartyMonitor) monitorModel {
 }
 
 func (config monitorModel) differences(actual monitorModel) []string {
+	return changedSettings(config, actual.requested(config))
+}
+
+// Compare snapshots without treating null as an omitted setting. In particular,
+// a monitor with no group in state may have joined one since planning.
+func changedSettings(before, after monitorModel) []string {
 	var fields []string
-	if !config.ComponentIDs.IsNull() && !config.ComponentIDs.Equal(actual.ComponentIDs) {
+	if !before.GroupID.Equal(after.GroupID) {
+		fields = append(fields, "group_id")
+	}
+	if !before.ComponentIDs.Equal(after.ComponentIDs) {
 		fields = append(fields, "component_ids")
 	}
-	if !config.AssignedAlertContacts.IsNull() && !config.AssignedAlertContacts.Equal(actual.AssignedAlertContacts) {
+	if !before.AssignedAlertContacts.Equal(after.AssignedAlertContacts) {
 		fields = append(fields, "assigned_alert_contacts")
 	}
-	if !config.Notify.IsNull() && !config.Notify.Equal(actual.Notify) {
+	if !before.Notify.Equal(after.Notify) {
 		fields = append(fields, "notify")
 	}
-	if maintenance := config.MaintenanceNotificationsEnabled; !maintenance.IsNull() && !maintenance.Equal(actual.MaintenanceNotificationsEnabled) {
+	if !before.MaintenanceNotificationsEnabled.Equal(after.MaintenanceNotificationsEnabled) {
 		fields = append(fields, "maintenance_notifications_enabled")
 	}
 	return fields
