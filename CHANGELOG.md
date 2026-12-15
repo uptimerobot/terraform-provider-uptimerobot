@@ -6,7 +6,7 @@
 
 ### Upgrade notes
 
-- If you previously imported a third-party service monitor as `uptimerobot_monitor`, verify the ID in UptimeRobot, remove the corresponding resource block and use `terraform state rm` on that address to keep the monitor running outside Terraform.
+- If you previously imported a third-party service monitor as `uptimerobot_monitor`, [remove only that instance](docs/resources/monitor.md#remove-a-previous-third-party-import) from configuration and state to keep the monitor running. Preserve other instances and preview the full address, including any module paths and instance keys, with `terraform state rm -dry-run`.
 
 ## 1.15.2 — 2026-12-14
 
