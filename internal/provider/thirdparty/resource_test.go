@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -127,6 +128,8 @@ func TestReadAndWritesRequireMatchingIdentity(t *testing.T) {
 		{"missing review flag", 200, strings.Replace(existing, `,"needsReview":true`, "", 1)},
 		{"missing notification flag", 200, strings.Replace(existing, `"incrementalUpdates":false`, `"incrementalUpdates":null`, 1)},
 		{"malformed contact", 200, strings.Replace(existing, `{"alertContactId":19,"threshold":0,"recurrence":0}`, `{}`, 1)},
+		{"negative group", 200, `{"groupId":-1,` + existing[1:]},
+		{"invalid group", 200, `{"groupId":9007199254740992,` + existing[1:]},
 		{"invalid component", 200, strings.Replace(existing, `[12]`, `[0]`, 1)},
 		{"forbidden", 403, `{"message":"Forbidden"}`},
 		{"missing route", 404, `{"message":"Cannot GET /monitors/81"}`},
@@ -212,6 +215,7 @@ func TestWaitStopsOnCancellation(t *testing.T) {
 func TestRejectUnknownSettingsAtApply(t *testing.T) {
 	for _, mutate := range []func(*monitorModel){
 		func(m *monitorModel) { m.ProviderID = types.Int64Unknown() },
+		func(m *monitorModel) { m.GroupID = types.Int64Unknown() },
 		func(m *monitorModel) { m.ComponentIDs = types.SetUnknown(types.Int64Type) },
 		func(m *monitorModel) {
 			m.ComponentIDs = types.SetValueMust(types.Int64Type, []attr.Value{types.Int64Unknown()})
@@ -336,4 +340,33 @@ func TestDeleteRequiresConfirmedAbsence(t *testing.T) {
 	require.True(t, attempted.Load())
 	require.True(t, resp.Diagnostics.HasError())
 	require.True(t, resp.State.Raw.Equal(state.Raw))
+}
+
+func TestRejectConcurrentGroupChange(t *testing.T) {
+	r := testResource(t, func(w http.ResponseWriter, req *http.Request) {
+		assert.Equal(t, http.MethodGet, req.Method)
+		_, _ = io.WriteString(w, `{"groupId":32,`+existing[1:])
+	})
+	state := testState(t)
+	require.Empty(t, state.SetAttribute(t.Context(), path.Root("group_id"), types.Int64Value(31)))
+	config := exampleConfig()
+	config.GroupID = types.Int64Value(0)
+	plan := testPlan(t, config)
+	resp := resource.UpdateResponse{State: tfsdk.State(plan)}
+	r.Update(t.Context(), resource.UpdateRequest{State: state, Config: tfsdk.Config(plan), Plan: plan}, &resp)
+	require.True(t, resp.Diagnostics.HasError())
+	require.Contains(t, resp.Diagnostics[0].Detail(), "group_id")
+	require.True(t, state.Raw.Equal(resp.State.Raw))
+}
+
+func TestDesiredGroupNeedsExplicitConfirmation(t *testing.T) {
+	config := exampleConfig()
+	config.GroupID = types.Int64Value(0)
+	actual := exampleConfig()
+	require.Equal(t, []string{"group_id"}, config.differences(actual))
+	actual.GroupID = types.Int64Value(19)
+	require.Equal(t, []string{"group_id"}, config.differences(actual))
+	require.Empty(t, config.requested(exampleConfig()).differences(actual))
+	actual.GroupID = types.Int64Value(0)
+	require.Empty(t, config.differences(actual))
 }

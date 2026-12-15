@@ -11,9 +11,19 @@ description: |-
 
 ## Example Usage
 
+### Browse all services
+
+{{tffile "examples/data-sources/uptimerobot_third_party_services/catalog.tf"}}
+
+Omit `search` to read all pages of the eligible catalog. This requires API v3 support for `GET /third-party-providers/catalog`. Results contain `provider_id`, `name` and `is_tracked`. The state, status page URL and matched component fields are null. Use `uptimerobot_third_party_service` for current status and component IDs of a selected provider.
+
+A full catalog refresh can make many API calls. Use a search term when you know the service name.
+
+### Search by service or component
+
 {{tffile "examples/data-sources/uptimerobot_third_party_services/data-source.tf"}}
 
-API v3 requires a search term. A component name can match a service with a different name. Check the returned names and IDs before using a result. The first result can change as the catalog evolves.
+An empty or blank search term is invalid. A component name can match a service with a different name. Check the returned names and IDs before using a result. The first result can change as the catalog evolves.
 
 Use `provider_id` with `uptimerobot_third_party_service` to discover all available components for a match. The API caches search results for up to one minute after a monitor is created or deleted. If `is_tracked` is true, import the existing monitor by its monitor ID. Filtering a managed resource out of the configuration when it becomes tracked would schedule its deletion on the next plan.
 

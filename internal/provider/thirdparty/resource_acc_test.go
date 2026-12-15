@@ -163,6 +163,8 @@ resource "uptimerobot_third_party_monitor" "example" {
 			{Config: serviceConfig(selected + "  maintenance_notifications_enabled = false\n"), Check: resource.ComposeTestCheckFunc(
 				resource.TestCheckResourceAttr(services, "services.#", "2"),
 				resource.TestCheckResourceAttr(services, "services.0.matched_component_id", "12"),
+				resource.TestCheckResourceAttr(services, "services.0.state", "operational"),
+				resource.TestCheckResourceAttr(services, "services.0.status_page_url", "https://status.example.com"),
 				resource.TestCheckResourceAttr(services, "services.1.is_tracked", "true"),
 				resource.TestCheckResourceAttr(vendor, "components.#", "2"),
 				resource.TestCheckResourceAttr(vendor, "components.1.parent_id", "11"),
@@ -234,7 +236,7 @@ resource "uptimerobot_third_party_monitor" "example" {
 }
 
 // The live lifecycle needs a paid test account with an unused provider.
-// Opt in only on a v3 endpoint that implements createOnly.
+// Use an endpoint that supports createOnly and any configured group.
 func TestAccThirdPartyMonitorLive(t *testing.T) {
 	rawID := os.Getenv("UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID")
 	if rawID == "" {
@@ -259,22 +261,31 @@ func TestAccThirdPartyMonitorLive(t *testing.T) {
 	if !available || len(service.Components) == 0 {
 		t.Skip("test provider must be untracked and have an available component")
 	}
-	config := func(components string) string {
+	var assign, ungroup string
+	if rawGroupID := os.Getenv("UPTIMEROBOT_TEST_THIRD_PARTY_GROUP_ID"); rawGroupID != "" {
+		groupID, err := strconv.ParseInt(rawGroupID, 10, 64)
+		require.NoError(t, err)
+		require.Positive(t, groupID)
+		assign = fmt.Sprintf("group_id = %d", groupID)
+		ungroup = "group_id = 0"
+	}
+	config := func(components, group string) string {
 		return acctest.ProviderConfig() + fmt.Sprintf(`
 resource "uptimerobot_third_party_monitor" "example" {
   provider_id = %d
+  %s
   component_ids = [%s]
   assigned_alert_contacts = []
   notify = { severity = "none", incremental_updates = false }
-}`, id, components)
+}`, id, group, components)
 	}
 	componentID := strconv.FormatInt(service.Components[0].ID, 10)
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{Config: config(componentID), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", componentID)},
+			{Config: config(componentID, assign), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", componentID)},
 			{ResourceName: monitorAddress, ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"current_state"}},
-			{Config: config(""), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.#", "0")},
+			{Config: config("", ungroup), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.#", "0")},
 		},
 		CheckDestroy: func(state *terraform.State) error {
 			for _, rs := range state.RootModule().Resources {
@@ -292,4 +303,136 @@ resource "uptimerobot_third_party_monitor" "example" {
 			return nil
 		},
 	})
+}
+
+func TestAccThirdPartyMonitorLocalGroups(t *testing.T) {
+	grouped := func(group int, notify string) string {
+		return fmt.Sprintf(`{"groupId":%d,`, group) + monitorJSON(81, 7, "[12]", chosenAlerts, notify)[1:]
+	}
+	api := &catalogAPI{t: t, writes: []change{
+		{"POST", "/v3/monitors", `{"type":"THIRD_PARTY_SERVICE","groupId":21,"config":{"thirdPartyService":{"providerId":7,"createOnly":true,"trackedComponentIds":[12]}},"assignedAlertContacts":` + chosenAlerts + `}`, grouped(21, notifyAll)},
+		{"PATCH", "/v3/monitors/81", `{"groupId":22}`, grouped(22, notifyAll)},
+		{"PATCH", "/v3/monitors/81", `{"config":{"thirdPartyService":{"notify":` + notifyMajor + `}}}`, grouped(23, notifyMajor)},
+		{"PATCH", "/v3/monitors/81", `{"groupId":22}`, grouped(22, notifyMajor)},
+		{"PATCH", "/v3/monitors/81", `{"groupId":0}`, grouped(0, notifyMajor)},
+		{"DELETE", "/v3/monitors/81", "", ""},
+	}}
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	t.Setenv("UPTIMEROBOT_API_KEY", "local-test")
+	t.Setenv("UPTIMEROBOT_API_URL", srv.URL+"/v3")
+	config := func(attrs string) string {
+		return acctest.ProviderConfig() + `
+resource "terraform_data" "group" {
+  input = 21
+}
+resource "uptimerobot_third_party_monitor" "example" {
+  provider_id = 7
+  component_ids = [12]
+  assigned_alert_contacts = [{ alert_contact_id = "42", threshold = 2, recurrence = 0 }]
+  ` + attrs + "\n}\n"
+	}
+	checkGroup := func(id string) resource.TestCheckFunc {
+		return resource.ComposeTestCheckFunc(
+			resource.TestCheckResourceAttr(monitorAddress, "id", "81"),
+			resource.TestCheckResourceAttr(monitorAddress, "group_id", id),
+			resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", "12"),
+			resource.TestCheckResourceAttr(monitorAddress, "assigned_alert_contacts.0.alert_contact_id", "42"),
+		)
+	}
+	const notify = `notify = { severity = "major", incremental_updates = true }`
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config("group_id = -1"), ExpectError: regexp.MustCompile("group_id value must be between")},
+			{Config: config("group_id = terraform_data.group.output"), Check: checkGroup("21")},
+			{ResourceName: monitorAddress, ImportState: true, ImportStateVerify: true},
+			{Config: config("group_id = 22"), Check: checkGroup("22")},
+			{PreConfig: func() {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				api.current = grouped(23, notifyAll)
+			}, Config: config(notify), Check: checkGroup("23")},
+			{Config: config("group_id = 22\n  lifecycle { ignore_changes = [group_id] }"), Check: checkGroup("23")},
+			{Config: config("group_id = 22"), Check: checkGroup("22")},
+			{Config: config("group_id = 0"), Check: checkGroup("0")},
+			{Config: config("group_id = 0"), PlanOnly: true},
+		},
+	})
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.Empty(t, api.current)
+	require.Empty(t, api.writes)
+}
+
+func TestAccThirdPartyMonitorLocalCatalog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/v3/third-party-providers/catalog", r.URL.Path)
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		assert.False(t, r.URL.Query().Has("search"))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("cursor") {
+		case "":
+			assert.False(t, r.URL.Query().Has("cursor"))
+			_, _ = io.WriteString(w, `{"data":[{"id":7,"name":"Example","isTracked":true}],"nextCursorId":7}`)
+		case "7":
+			_, _ = io.WriteString(w, `{"data":[{"id":9,"name":"Other","isTracked":false}],"nextCursorId":null}`)
+		default:
+			t.Errorf("unexpected query %s", r.URL.RawQuery)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("UPTIMEROBOT_API_KEY", "local-test")
+	t.Setenv("UPTIMEROBOT_API_URL", srv.URL+"/v3")
+
+	const all = "data.uptimerobot_third_party_services.all"
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: acctest.ProviderConfig() + `
+data "uptimerobot_third_party_services" "all" { search = "  " }
+`, ExpectError: regexp.MustCompile("nonblank search term")},
+			{Config: catalogConfig(9), Check: resource.ComposeTestCheckFunc(
+				resource.TestCheckOutput("found_provider", "9"),
+				resource.TestCheckResourceAttr(all, "services.#", "2"),
+				resource.TestCheckResourceAttr(all, "services.0.provider_id", "7"),
+				resource.TestCheckResourceAttr(all, "services.0.is_tracked", "true"),
+				resource.TestCheckResourceAttr(all, "services.1.provider_id", "9"),
+				resource.TestCheckResourceAttr(all, "services.1.name", "Other"),
+				resource.TestCheckResourceAttr(all, "services.1.is_tracked", "false"),
+				resource.TestCheckNoResourceAttr(all, "services.0.matched_component_id"),
+				resource.TestCheckNoResourceAttr(all, "services.0.matched_component_name"),
+				resource.TestCheckNoResourceAttr(all, "services.0.state"),
+				resource.TestCheckNoResourceAttr(all, "services.0.status_page_url"),
+			)},
+		},
+	})
+}
+
+func TestAccThirdPartyCatalogLive(t *testing.T) {
+	rawID := os.Getenv("UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID")
+	if rawID == "" {
+		t.Skip("set UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID to a service in the public catalog")
+	}
+	acctest.PreCheck(t)
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	require.NoError(t, err)
+	require.Positive(t, id)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: catalogConfig(id),
+			Check:  resource.TestCheckOutput("found_provider", strconv.FormatInt(id, 10)),
+		}},
+	})
+}
+
+func catalogConfig(id int64) string {
+	return acctest.ProviderConfig() + fmt.Sprintf(`
+data "uptimerobot_third_party_services" "all" {}
+output "found_provider" {
+  value = tostring(one([for service in data.uptimerobot_third_party_services.all.services : service.provider_id if service.provider_id == %d]))
+}`, id)
 }

@@ -43,6 +43,7 @@ func (r *monitorResource) Metadata(_ context.Context, req resource.MetadataReque
 type monitorModel struct {
 	ID                              types.String `tfsdk:"id"`
 	ProviderID                      types.Int64  `tfsdk:"provider_id"`
+	GroupID                         types.Int64  `tfsdk:"group_id"`
 	ComponentIDs                    types.Set    `tfsdk:"component_ids"`
 	AssignedAlertContacts           types.Set    `tfsdk:"assigned_alert_contacts"`
 	Notify                          types.Object `tfsdk:"notify"`
@@ -72,13 +73,17 @@ var notifyTypes = map[string]attr.Type{"severity": types.StringType, "incrementa
 
 func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Tracks a third-party service or selected components and manages its alert contacts and incident notifications.",
+		MarkdownDescription: "Tracks a third-party service or selected components and manages its group, alert contacts and notification settings.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, Description: "Monitor ID used for import."},
 			"provider_id": schema.Int64Attribute{
 				Required: true, MarkdownDescription: "Numeric catalog ID from `uptimerobot_third_party_services`. Changing the provider replaces this monitor.",
 				Validators:    []validator.Int64{int64validator.Between(1, maxID)},
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()},
+			},
+			"group_id": schema.Int64Attribute{
+				Optional: true, Computed: true, MarkdownDescription: "Monitor group ID. Use `0` for the default group. Omission uses the default group on creation and preserves the existing group on update.",
+				Validators: []validator.Int64{int64validator.Between(0, maxID)},
 			},
 			"component_ids": schema.SetAttribute{
 				Optional: true, Computed: true, ElementType: types.Int64Type,

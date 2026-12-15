@@ -83,7 +83,9 @@ Run the Terraform lifecycle against a local v3 test server without API credentia
 TF_ACC=1 go test -tags=acceptance ./internal/provider/thirdparty -run '^TestAccThirdPartyMonitorLocal' -v -count=1
 ```
 
-The optional `TestAccThirdPartyMonitorLive` creates, imports, updates and deletes a real monitor. Use a dedicated paid test account with an unused third-party monitor slot and an untracked service with components. Confirm that the v3 endpoint supports `createOnly` and preserves omitted settings on PATCH. Set `UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID` to the catalog ID reserved for this test along with `UPTIMEROBOT_API_KEY` and `TF_ACC=1`. The test skips if the service is already tracked.
+The optional `TestAccThirdPartyMonitorLive` creates, imports, updates and deletes a real monitor. Use a dedicated paid test account with an unused third-party monitor slot and an untracked service with components. Confirm that the v3 endpoint supports `createOnly` and preserves omitted settings on PATCH. Set `UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID` to the catalog ID reserved for this test along with `UPTIMEROBOT_API_KEY` and `TF_ACC=1`. The test skips if the service is already tracked. To exercise group assignment and removal, also set `UPTIMEROBOT_TEST_THIRD_PARTY_GROUP_ID` to an existing test group on an endpoint with third-party group support. The test only changes the new monitor's membership.
+
+`TestAccThirdPartyCatalogLive` reads the paginated catalog and verifies that it contains `UPTIMEROBOT_TEST_THIRD_PARTY_PROVIDER_ID`. Use the exact test name to run this read-only check independently of the monitor lifecycle.
 
 ## Debugging
 - Terraform/OpenTofu logs:

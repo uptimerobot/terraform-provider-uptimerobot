@@ -236,6 +236,9 @@ func verifyMonitor(m *client.ThirdPartyMonitor, id, providerID int64) error {
 	if providerID < 1 || providerID > maxID || m.Config.Service.ProviderID != providerID {
 		return fmt.Errorf("monitor %d has a missing or mismatched provider ID. Check the monitor and its catalog link before continuing", id)
 	}
+	if m.GroupID != nil && (*m.GroupID < 0 || *m.GroupID > maxID) {
+		return fmt.Errorf("monitor %d has an invalid group ID", id)
+	}
 	svc := m.Config.Service
 	if svc.Notify.Severity == "" || svc.Notify.IncrementalUpdates == nil || svc.NeedsReview == nil || svc.CurrentState == "" || m.AssignedAlertContacts == nil {
 		return fmt.Errorf("monitor %d is missing service settings or alert contacts", id)

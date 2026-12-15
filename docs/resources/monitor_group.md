@@ -46,7 +46,7 @@ resource "uptimerobot_monitor_group" "temporary" {
 
 ## Monitor Membership
 
-Manage monitor membership with the `group_id` attribute on `uptimerobot_monitor`. The monitor group resource manages the group lifecycle and name.
+Manage monitor membership with the `group_id` attribute on `uptimerobot_monitor` or `uptimerobot_third_party_monitor`. The monitor group resource manages the group lifecycle and name.
 
 ## Import
 
