@@ -131,7 +131,9 @@ Common monitoring intervals:
 
 ## Import
 
-Existing monitors created in the UptimeRobot UI or through the UptimeRobot API can be imported into Terraform state by their numeric monitor ID. After importing, add matching Terraform configuration and run `terraform plan` to review any differences.
+You can import a supported monitor by its numeric ID. After importing, add matching Terraform configuration and run `terraform plan` to review any differences.
+
+`uptimerobot_monitor` cannot manage third-party service monitors. If you imported one with an earlier provider version, verify its ID in UptimeRobot, remove the corresponding resource block and use `terraform state rm` on that address. This removes the binding from state and leaves the remote monitor intact.
 
 Import by monitor ID:
 

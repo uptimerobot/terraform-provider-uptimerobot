@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed
+
+- `uptimerobot_monitor` now rejects third-party service monitors during import and refresh. It also checks the remote monitor ID and type before updates and deletion, even when refresh is disabled.
+
+### Upgrade notes
+
+- If you previously imported a third-party service monitor as `uptimerobot_monitor`, verify the ID in UptimeRobot, remove the corresponding resource block and use `terraform state rm` on that address to keep the monitor running outside Terraform.
+
 ## 1.15.2 — 2026-12-14
 
 ### Fixed

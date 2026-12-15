@@ -57,6 +57,12 @@ const (
 	udpPayloadMaxLength = 1000
 )
 
+// Keep configuration validation and remote identity checks on the same set of types.
+var managedMonitorTypes = []string{
+	MonitorTypeHTTP, MonitorTypeKEYWORD, MonitorTypePING, MonitorTypePORT,
+	MonitorTypeHEARTBEAT, MonitorTypeDNS, MonitorTypeAPI, MonitorTypeUDP,
+}
+
 // NewResource is a helper function to simplify the provider implementation.
 func NewResource() resource.Resource {
 	return &monitorResource{}
@@ -104,16 +110,7 @@ func monitorSchema(version int64, includeApplicationErrorRetries bool, includePo
 				Description: "Type of the monitor (HTTP, KEYWORD, PING, PORT, HEARTBEAT, DNS, API, UDP)",
 				Required:    true,
 				Validators: []validator.String{
-					stringvalidator.OneOf(
-						MonitorTypeHTTP,
-						MonitorTypeKEYWORD,
-						MonitorTypePING,
-						MonitorTypePORT,
-						MonitorTypeHEARTBEAT,
-						MonitorTypeDNS,
-						MonitorTypeAPI,
-						MonitorTypeUDP,
-					),
+					stringvalidator.OneOf(managedMonitorTypes...),
 				},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),

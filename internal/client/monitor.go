@@ -16,14 +16,15 @@ import (
 type MonitorType string
 
 const (
-	MonitorTypeHTTP      MonitorType = "HTTP"
-	MonitorTypeKeyword   MonitorType = "KEYWORD"
-	MonitorTypePing      MonitorType = "PING"
-	MonitorTypePort      MonitorType = "PORT"
-	MonitorTypeHeartbeat MonitorType = "HEARTBEAT"
-	MonitorTypeDNS       MonitorType = "DNS"
-	MonitorTypeAPI       MonitorType = "API"
-	MonitorTypeUDP       MonitorType = "UDP"
+	MonitorTypeHTTP              MonitorType = "HTTP"
+	MonitorTypeKeyword           MonitorType = "KEYWORD"
+	MonitorTypePing              MonitorType = "PING"
+	MonitorTypePort              MonitorType = "PORT"
+	MonitorTypeHeartbeat         MonitorType = "HEARTBEAT"
+	MonitorTypeDNS               MonitorType = "DNS"
+	MonitorTypeAPI               MonitorType = "API"
+	MonitorTypeUDP               MonitorType = "UDP"
+	MonitorTypeThirdPartyService MonitorType = "THIRD_PARTY_SERVICE"
 )
 
 // CreateMonitorRequest represents the request to create a new monitor.
@@ -372,19 +373,19 @@ func (c *Client) GetMonitor(ctx context.Context, id int64) (*Monitor, error) {
 					}
 				}
 				return nil, fmt.Errorf(
-					"failed to get monitor: %v (fallback /monitors list succeeded but monitor id %d was not found among %d listed monitors)",
+					"failed to get monitor: %w (fallback /monitors list succeeded but monitor id %d was not found among %d listed monitors)",
 					err,
 					id,
 					len(monitors),
 				)
 			}
 			return nil, fmt.Errorf(
-				"failed to get monitor: %v (fallback /monitors list request also failed: %v)",
+				"failed to get monitor: %w (fallback /monitors list request also failed: %v)",
 				err,
 				listErr,
 			)
 		}
-		return nil, fmt.Errorf("failed to get monitor: %v", err)
+		return nil, fmt.Errorf("failed to get monitor: %w", err)
 	}
 	return &monitor, nil
 }

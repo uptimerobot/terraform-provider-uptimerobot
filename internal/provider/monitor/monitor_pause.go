@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ func isMonitorPausedStatus(status string) bool {
 func (r *monitorResource) ensureMonitorPausedState(
 	ctx context.Context,
 	id int64,
+	expectedType string,
 	wantPaused bool,
 ) (*client.Monitor, error) {
 	var (
@@ -35,7 +37,13 @@ func (r *monitorResource) ensureMonitorPausedState(
 		}
 	}
 
-	settled, waitErr := r.waitMonitorPauseState(ctx, id, wantPaused, 90*time.Second)
+	if err := verifyMonitorIdentity(id, expectedType, m); err != nil {
+		return nil, err
+	}
+	settled, waitErr := r.waitMonitorPauseState(ctx, id, expectedType, wantPaused, 90*time.Second)
+	if errors.Is(waitErr, errMonitorIdentity) {
+		return nil, waitErr
+	}
 	if waitErr != nil {
 		if settled != nil {
 			if isMonitorPausedStatus(settled.Status) == wantPaused {
@@ -59,6 +67,7 @@ func (r *monitorResource) ensureMonitorPausedState(
 func (r *monitorResource) waitMonitorPauseState(
 	ctx context.Context,
 	id int64,
+	expectedType string,
 	wantPaused bool,
 	timeout time.Duration,
 ) (*client.Monitor, error) {
@@ -81,7 +90,10 @@ func (r *monitorResource) waitMonitorPauseState(
 	consecutiveMatches := 0
 
 	for attempt := 0; ; attempt++ {
-		m, err := r.client.GetMonitor(waitCtx, id)
+		m, err := r.getManagedMonitor(waitCtx, id, expectedType)
+		if errors.Is(err, errMonitorIdentity) {
+			return nil, err
+		}
 		if err == nil {
 			last = m
 			if isMonitorPausedStatus(m.Status) == wantPaused {

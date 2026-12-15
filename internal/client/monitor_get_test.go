@@ -132,7 +132,7 @@ func TestClient_GetMonitor_FallbackListRequestFailureReturnsExplicitError(t *tes
 			case "/monitors/71234":
 				return jsonResponse(http.StatusInternalServerError, `{"statusCode":500}`), nil
 			case "/monitors":
-				return jsonResponse(http.StatusInternalServerError, `{"statusCode":500}`), nil
+				return jsonResponse(http.StatusNotFound, `{"statusCode":404}`), nil
 			default:
 				t.Fatalf("unexpected path %q", req.URL.Path)
 				return nil, nil
@@ -147,6 +147,9 @@ func TestClient_GetMonitor_FallbackListRequestFailureReturnsExplicitError(t *tes
 	}
 	if !strings.Contains(err.Error(), "fallback /monitors list request also failed") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if IsNotFound(err) {
+		t.Fatal("a missing fallback endpoint does not mean the monitor is gone")
 	}
 }
 

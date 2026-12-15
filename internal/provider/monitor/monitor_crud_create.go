@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -34,6 +35,10 @@ func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest
 		return
 	}
 
+	if err := verifyManagedMonitorType(plan.Type.ValueString()); err != nil {
+		resp.Diagnostics.AddError("Unsupported monitor type", err.Error())
+		return
+	}
 	if !validateCreateHighLevel(ctx, plan, resp) {
 		return
 	}
@@ -60,6 +65,11 @@ func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest
 		adopted = true
 	}
 
+	if err := verifyMonitorIdentity(created.ID, plan.Type.ValueString(), created); err != nil {
+		resp.Diagnostics.AddError("Unexpected monitor returned on creation", err.Error())
+		return
+	}
+
 	// Wait to apply in the API
 	plan.ID = types.StringValue(strconv.FormatInt(created.ID, 10))
 	want := wantFromCreateReq(createReq)
@@ -69,6 +79,10 @@ func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 	api, err := r.waitMonitorSettled(ctx, created.ID, want, settleTimeout)
 	if err != nil {
+		if errors.Is(err, errMonitorIdentity) {
+			resp.Diagnostics.AddError("Unexpected monitor returned after creation", err.Error())
+			return
+		}
 		if adopted {
 			// An adopted monitor's config can't be trusted the way a normal
 			// create can; if it doesn't settle to match what was requested,
@@ -93,7 +107,7 @@ func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest
 	// Optionally control run state via start/pause endpoints.
 	if !plan.IsPaused.IsNull() && !plan.IsPaused.IsUnknown() {
 		wantPaused := plan.IsPaused.ValueBool()
-		apiAfterStateChange, stateErr := r.ensureMonitorPausedState(ctx, created.ID, wantPaused)
+		apiAfterStateChange, stateErr := r.ensureMonitorPausedState(ctx, created.ID, plan.Type.ValueString(), wantPaused)
 		if stateErr != nil {
 			resp.Diagnostics.AddError(
 				"Error setting monitor paused state",

@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -55,6 +56,10 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 		resp.Diagnostics.AddError("Error parsing monitor ID", "Could not parse monitor ID: "+err.Error())
 		return
 	}
+	if !state.ID.Equal(plan.ID) || !state.Type.Equal(plan.Type) {
+		resp.Diagnostics.AddError("Monitor identity changed", "The planned monitor ID and type must match the existing state for an update.")
+		return
+	}
 
 	if !validateUpdateHighLevel(plan, httpMethodTypeOmitted, resp) {
 		return
@@ -82,6 +87,10 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 	clearRegionThresholds, d := shouldClearRegionDataThresholds(ctx, plan, state)
 	resp.Diagnostics.Append(d...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if _, err := r.getManagedMonitor(ctx, id, state.Type.ValueString()); err != nil {
+		resp.Diagnostics.AddError("Could not verify monitor before update", err.Error())
 		return
 	}
 	if clearRegionThresholds {
@@ -120,6 +129,10 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 
 	if needSettle {
 		if updated, err = r.waitMonitorSettled(ctx, id, settleWant, settleTimeout); err != nil {
+			if errors.Is(err, errMonitorIdentity) {
+				resp.Diagnostics.AddError("Unexpected monitor returned after update", err.Error())
+				return
+			}
 			if updated != nil {
 				got = buildComparableFromAPI(updated)
 			}
@@ -134,7 +147,7 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 	if !plan.IsPaused.IsNull() && !plan.IsPaused.IsUnknown() {
 		wantPaused := plan.IsPaused.ValueBool()
 		if updated == nil || isMonitorPausedStatus(updated.Status) != wantPaused {
-			updatedAfterStateChange, stateErr := r.ensureMonitorPausedState(ctx, id, wantPaused)
+			updatedAfterStateChange, stateErr := r.ensureMonitorPausedState(ctx, id, plan.Type.ValueString(), wantPaused)
 			if stateErr != nil {
 				resp.Diagnostics.AddError(
 					"Error setting monitor paused state",
@@ -182,6 +195,9 @@ func (r *monitorResource) updateMonitorWithRetry(ctx context.Context, id int64, 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		updated, err = r.client.UpdateMonitor(ctx, id, req)
 		if err == nil {
+			if err := verifyMonitorIdentity(id, string(req.Type), updated); err != nil {
+				return nil, err
+			}
 			return updated, nil
 		}
 		if !shouldRetryUpdateMonitor(err, attempt, maxAttempts) {

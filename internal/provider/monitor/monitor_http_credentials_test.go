@@ -77,7 +77,7 @@ func TestMonitorUpdateHTTPCredentials(t *testing.T) {
 					t.Errorf("unexpected method: %s", req.Method)
 				}
 				response := remote
-				if req.Method == http.MethodGet {
+				if req.Method == http.MethodGet && sent != nil {
 					reads++
 					if reads <= tc.staleReads {
 						response.HTTPUsername = "old"
@@ -226,7 +226,7 @@ func TestMonitorHTTPCredentialReadStabilization(t *testing.T) {
 				if reads.Add(1) == 1 || persistent {
 					username = "external"
 				}
-				if err := json.NewEncoder(w).Encode(client.Monitor{ID: 42, HTTPUsername: username}); err != nil {
+				if err := json.NewEncoder(w).Encode(client.Monitor{ID: 42, Type: MonitorTypeHTTP, HTTPUsername: username}); err != nil {
 					t.Error(err)
 				}
 			}))
@@ -240,7 +240,8 @@ func TestMonitorHTTPCredentialReadStabilization(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), duration)
 			defer cancel()
-			got := r.stabilizeMonitorReadSnapshot(ctx, 42, monitorResourceModel{Type: types.StringValue(MonitorTypeHTTP), HTTPUsername: types.StringValue("")}, &client.Monitor{HTTPUsername: "external"}, false)
+			got, err := r.stabilizeMonitorReadSnapshot(ctx, 42, monitorResourceModel{Type: types.StringValue(MonitorTypeHTTP), HTTPUsername: types.StringValue("")}, &client.Monitor{HTTPUsername: "external"}, false)
+			require.NoError(t, err)
 			require.NotNil(t, got)
 			if persistent {
 				require.Equal(t, "external", got.HTTPUsername)
@@ -281,7 +282,7 @@ func TestMonitorAuthReadStabilization(t *testing.T) {
 	var reads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		reads.Add(1)
-		if err := json.NewEncoder(w).Encode(client.Monitor{ID: 42, AuthType: "NONE"}); err != nil {
+		if err := json.NewEncoder(w).Encode(client.Monitor{ID: 42, Type: MonitorTypeHTTP, AuthType: "NONE"}); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -291,7 +292,8 @@ func TestMonitorAuthReadStabilization(t *testing.T) {
 	r := &monitorResource{client: api}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	got := r.stabilizeMonitorReadSnapshot(ctx, 42, monitorResourceModel{Type: types.StringValue(MonitorTypeHTTP), AuthType: types.StringValue("NONE")}, &client.Monitor{AuthType: "HTTP_BASIC"}, false)
+	got, err := r.stabilizeMonitorReadSnapshot(ctx, 42, monitorResourceModel{Type: types.StringValue(MonitorTypeHTTP), AuthType: types.StringValue("NONE")}, &client.Monitor{AuthType: "HTTP_BASIC"}, false)
+	require.NoError(t, err)
 	require.NotNil(t, got)
 	require.Equal(t, "NONE", got.AuthType)
 	require.GreaterOrEqual(t, reads.Load(), int32(3))

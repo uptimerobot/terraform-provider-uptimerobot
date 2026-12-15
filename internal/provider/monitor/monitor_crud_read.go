@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 		return
 	}
 
-	monitor, err := r.client.GetMonitor(ctx, id)
+	monitor, err := r.getManagedMonitor(ctx, id, state.Type.ValueString())
 	if client.IsNotFound(err) {
 		// Indicates that there is no resource on the server. Remove from state so TF can recreate.
 		resp.State.RemoveResource(ctx)
@@ -45,7 +46,11 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 	}
 
 	isImport := readIsImport(state)
-	monitor = r.stabilizeMonitorReadSnapshot(ctx, id, state, monitor, isImport)
+	monitor, err = r.stabilizeMonitorReadSnapshot(ctx, id, state, monitor, isImport)
+	if err != nil {
+		resp.Diagnostics.AddError("Unexpected monitor returned during refresh", err.Error())
+		return
+	}
 
 	state.Type = types.StringValue(monitor.Type)
 	state.Interval = types.Int64Value(int64(monitor.Interval))
@@ -350,9 +355,9 @@ func (r *monitorResource) stabilizeMonitorReadSnapshot(
 	state monitorResourceModel,
 	monitor *client.Monitor,
 	isImport bool,
-) *client.Monitor {
+) (*client.Monitor, error) {
 	if isImport || monitor == nil {
-		return monitor
+		return monitor, nil
 	}
 
 	var expectedPaused *bool
@@ -361,7 +366,11 @@ func (r *monitorResource) stabilizeMonitorReadSnapshot(
 		expectedPaused = &v
 	}
 	if expectedPaused != nil && isMonitorPausedStatus(monitor.Status) != *expectedPaused {
-		if settled, err := r.waitMonitorPauseState(ctx, id, *expectedPaused, 60*time.Second); err == nil && settled != nil {
+		settled, err := r.waitMonitorPauseState(ctx, id, state.Type.ValueString(), *expectedPaused, 60*time.Second)
+		if errors.Is(err, errMonitorIdentity) {
+			return nil, err
+		}
+		if err == nil && settled != nil {
 			monitor = settled
 		} else if settled != nil && isMonitorPausedStatus(settled.Status) == *expectedPaused {
 			monitor = settled
@@ -370,21 +379,23 @@ func (r *monitorResource) stabilizeMonitorReadSnapshot(
 
 	want := monitorReadStabilizationWant(ctx, state)
 	if !hasMonitorReadStabilizationAssertions(want) {
-		return monitor
+		return monitor, nil
 	}
 
 	got := buildComparableFromAPI(monitor)
 	if equalComparable(want, got) {
-		return monitor
+		return monitor, nil
 	}
 
-	if settled, err := r.waitMonitorSettled(ctx, id, want, 60*time.Second); err == nil && settled != nil {
-		return settled
-	} else if settled != nil {
-		return settled
+	want.Type = state.Type.ValueStringPointer()
+	settled, err := r.waitMonitorSettled(ctx, id, want, 60*time.Second)
+	if errors.Is(err, errMonitorIdentity) {
+		return nil, err
 	}
-
-	return monitor
+	if settled != nil {
+		return settled, nil
+	}
+	return monitor, nil
 }
 
 func monitorReadStabilizationWant(ctx context.Context, state monitorResourceModel) monComparable {
