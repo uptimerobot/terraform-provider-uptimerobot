@@ -1,0 +1,20 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{tffile "examples/data-sources/uptimerobot_third_party_services/data-source.tf"}}
+
+API v3 requires a search term. A component name can match a service with a different name. Check the returned names and IDs before using a result. The first result can change as the catalog evolves.
+
+Use `provider_id` with `uptimerobot_third_party_service` to discover all available components for a match. The API caches search results for up to one minute after a monitor is created or deleted. If `is_tracked` is true, import the existing monitor by its monitor ID. Filtering a managed resource out of the configuration when it becomes tracked would schedule its deletion on the next plan.
+
+{{ .SchemaMarkdown | trimspace }}

@@ -1,12 +1,17 @@
 ## Unreleased
 
+### Added
+
+- Added `uptimerobot_third_party_monitor` to create or import third-party service monitors and manage their component selection, alert contacts, incident notifications and maintenance notifications. Creation requires API v3 support for `createOnly`. If the service is already tracked, import the existing monitor by monitor ID.
+- Added `uptimerobot_third_party_services` to search the service catalog and `uptimerobot_third_party_service` to look up available components by provider ID.
+
 ### Fixed
 
 - `uptimerobot_monitor` now rejects third-party service monitors during import and refresh. It also checks the remote monitor ID and type before updates and deletion, even when refresh is disabled.
 
 ### Upgrade notes
 
-- If you previously imported a third-party service monitor as `uptimerobot_monitor`, [remove only that instance](docs/resources/monitor.md#remove-a-previous-third-party-import) from configuration and state to keep the monitor running. Preserve other instances and preview the full address, including any module paths and instance keys, with `terraform state rm -dry-run`.
+- If you previously imported a third-party service monitor as `uptimerobot_monitor`, [remove only that instance](docs/resources/monitor.md#remove-a-previous-third-party-import) from configuration and state to keep the monitor running. Preserve other instances and preview the full address, including any module paths and instance keys, with `terraform state rm -dry-run`. Then [import the monitor](docs/resources/third_party_monitor.md#import) under `uptimerobot_third_party_monitor` by its existing monitor ID before applying changes.
 
 ## 1.15.2 — 2026-12-14
 
