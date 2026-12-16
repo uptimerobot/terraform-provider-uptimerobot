@@ -1,5 +1,7 @@
 ## Unreleased
 
+## 1.16.0 — 2026-12-16
+
 ### Added
 
 - Added `uptimerobot_third_party_monitor` to create or import third-party service monitors and manage their group, component selection, alert contacts, incident notifications and maintenance notifications. Set `group_id` to move a monitor in place or use `0` to return it to the default group. Creation requires API v3 support for `createOnly`. If the service is already tracked, import the existing monitor by monitor ID.
