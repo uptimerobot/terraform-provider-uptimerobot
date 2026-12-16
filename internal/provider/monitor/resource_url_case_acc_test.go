@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	provideracctest "github.com/uptimerobot/terraform-provider-uptimerobot/internal/provider/acctest"
 )
@@ -37,8 +38,8 @@ resource "uptimerobot_monitor" "test" {
 `, name, tc.monitorType, host, tc.settings)
 			}
 			var createdID string
-			check := func(host string) resource.TestCheckFunc {
-				return checkMonitorURL(t, &createdID, "https://"+host+"/health", host)
+			check := func(target string) resource.TestCheckFunc {
+				return checkMonitorURL(t, &createdID, "https://"+target+"/health", target, host)
 			}
 			updated := config(name+"-renamed", nextHost)
 			resource.Test(t, resource.TestCase{
@@ -74,7 +75,7 @@ func TestAccMonitorResource_URLCase(t *testing.T) {
 			}
 			var createdID string
 			check := func(url string) resource.TestCheckFunc {
-				return checkMonitorURL(t, &createdID, url, lowerURL)
+				return checkMonitorURL(t, &createdID, url, lowerURL, lowerURL)
 			}
 			lookupConfig := testAccMonitorResourceConfigWithURL(name+"-updated", upperURL) + fmt.Sprintf(`
 data "uptimerobot_monitor" "by_url" {
@@ -113,7 +114,7 @@ data "uptimerobot_monitors" "by_url" {
 	}
 }
 
-func checkMonitorURL(t *testing.T, createdID *string, configured, stored string) resource.TestCheckFunc {
+func checkMonitorURL(t *testing.T, createdID *string, configured, stored, original string) resource.TestCheckFunc {
 	t.Helper()
 	const addr = "uptimerobot_monitor.test"
 	return resource.ComposeAggregateTestCheckFunc(
@@ -128,14 +129,27 @@ func checkMonitorURL(t *testing.T, createdID *string, configured, stored string)
 			if err != nil {
 				return err
 			}
-			monitor, err := provideracctest.APIClient().GetMonitor(t.Context(), monitorID)
-			if err != nil {
-				return err
-			}
-			if monitor.URL != stored {
-				return fmt.Errorf("API URL = %q, want %q", monitor.URL, stored)
-			}
-			return nil
+			api := provideracctest.APIClient()
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			return retry.RetryContext(ctx, 90*time.Second, func() *retry.RetryError {
+				monitor, err := api.GetMonitor(ctx, monitorID)
+				if err != nil {
+					return retry.NonRetryableError(err)
+				}
+				if monitor.ID != monitorID {
+					return retry.NonRetryableError(fmt.Errorf("API returned monitor %d, want %d", monitor.ID, monitorID))
+				}
+				if monitor.URL == stored {
+					return nil
+				}
+				mismatch := fmt.Errorf("API URL = %q, want %q", monitor.URL, stored)
+				// A replica can briefly return the previous host after an in-place update.
+				if monitor.URL == original {
+					return retry.RetryableError(mismatch)
+				}
+				return retry.NonRetryableError(mismatch)
+			})
 		}),
 	)
 }
