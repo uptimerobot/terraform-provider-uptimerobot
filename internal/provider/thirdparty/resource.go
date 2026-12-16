@@ -110,7 +110,11 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	var confirmed monitorModel
 	current, err := r.current(ctx, state)
+	if err == nil {
+		confirmed, err = r.confirmSettings(ctx, state, stateFromAPI(current))
+	}
 	if monitorMissing(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -119,7 +123,42 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 		resp.Diagnostics.AddError("Error reading third-party monitor", err.Error())
 		return
 	}
-	saveState(ctx, stateFromAPI(current), &resp.State, &resp.Diagnostics)
+	saveState(ctx, confirmed, &resp.State, &resp.Diagnostics)
+}
+
+// A read just after apply can return the previous settings even after several
+// matching reads. Confirm a change against consecutive API snapshots, never
+// against the desired configuration, so persistent external edits remain visible.
+func (r *monitorResource) confirmSettings(ctx context.Context, state, previous monitorModel) (monitorModel, error) {
+	if len(changedSettings(state, previous)) == 0 {
+		return previous, nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	delay := 500 * time.Millisecond
+	for matches := 1; ; {
+		select {
+		case <-ctx.Done():
+			return monitorModel{}, fmt.Errorf("monitor %s settings did not stabilize: %w", state.ID.ValueString(), ctx.Err())
+		case <-time.After(delay):
+		}
+		current, err := r.current(ctx, state)
+		if err != nil {
+			return monitorModel{}, err
+		}
+		next := stateFromAPI(current)
+		if len(changedSettings(previous, next)) == 0 {
+			matches++
+			if matches == 3 {
+				return next, nil
+			}
+		} else {
+			matches = 1
+		}
+		previous = next
+		delay = min(3*time.Second, delay*2)
+	}
 }
 
 func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -152,12 +191,23 @@ func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest
 			return
 		}
 	}
-	changes := desired.changes(ctx, observed, &resp.Diagnostics)
+	// A stale preflight can also make a change look like a no-op. Never write
+	// if the settings change again during confirmation.
+	confirmed, err := r.confirmSettings(ctx, state, observed)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot confirm third-party monitor settings before update", err.Error())
+		return
+	}
+	if len(changedSettings(observed, confirmed)) != 0 {
+		resp.Diagnostics.AddError("Third-party monitor changed during update", "Refresh and review a new plan before applying again.")
+		return
+	}
+	changes := desired.changes(ctx, confirmed, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	if changes == (client.ThirdPartyChanges{}) {
-		saveState(ctx, observed, &resp.State, &resp.Diagnostics)
+		saveState(ctx, confirmed, &resp.State, &resp.Diagnostics)
 		return
 	}
 	updated, err := r.patch(ctx, current.ID, desired, changes)
@@ -291,7 +341,8 @@ func (r *monitorResource) wait(ctx context.Context, id, providerID int64, desire
 			diff := desired.differences(stateFromAPI(current))
 			if len(diff) == 0 {
 				matches++
-				if matches == 3 {
+				// Five reads span at least 6.5 seconds with the backoff below.
+				if matches == 5 {
 					return current, nil
 				}
 				reason = "waiting for consistent reads"
