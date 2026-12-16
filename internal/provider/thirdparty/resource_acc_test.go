@@ -280,12 +280,17 @@ resource "uptimerobot_third_party_monitor" "example" {
 }`, id, group, components)
 	}
 	componentID := strconv.FormatInt(service.Components[0].ID, 10)
+	selected := config(componentID, assign)
+	whole := config("", ungroup)
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{Config: config(componentID, assign), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", componentID)},
+			{Config: selected, Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", componentID)},
 			{ResourceName: monitorAddress, ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"current_state"}},
-			{Config: config("", ungroup), Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.#", "0")},
+			{Config: whole, Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.#", "0")},
+			{Config: whole, PlanOnly: true},
+			{Config: selected, Check: resource.TestCheckResourceAttr(monitorAddress, "component_ids.0", componentID)},
+			{Config: selected, PlanOnly: true},
 		},
 		CheckDestroy: func(state *terraform.State) error {
 			for _, rs := range state.RootModule().Resources {
