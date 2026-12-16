@@ -242,6 +242,56 @@ func TestReadConfirmsChangedSettings(t *testing.T) {
 	}
 }
 
+func TestMissingDuringSettingsConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		update bool
+		remove bool
+	}{
+		{"deleted", 404, `{"code":"000-004"}`, false, true},
+		{"gone", 410, `{"code":"000-004"}`, false, true},
+		{"missing route", 404, `{"message":"Cannot GET /monitors/81"}`, false, false},
+		{"unrelated code", 404, `{"code":"026-019"}`, false, false},
+		{"update retains state", 404, `{"code":"000-004"}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var reads atomic.Int32
+			r := testResource(t, func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, http.MethodGet, req.Method)
+				if reads.Add(1) == 1 {
+					_, _ = io.WriteString(w, `{"groupId":32,`+existing[1:])
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			state := testState(t)
+			if tc.update {
+				config := exampleConfig()
+				config.GroupID = types.Int64Value(32)
+				plan := testPlan(t, config)
+				resp := resource.UpdateResponse{}
+				r.Update(t.Context(), resource.UpdateRequest{State: state, Config: tfsdk.Config(plan), Plan: plan}, &resp)
+				require.True(t, resp.Diagnostics.HasError())
+				require.True(t, resp.State.Raw.Equal(state.Raw))
+			} else {
+				resp := resource.ReadResponse{State: state}
+				r.Read(t.Context(), resource.ReadRequest{State: state}, &resp)
+				require.Equal(t, !tc.remove, resp.Diagnostics.HasError())
+				if tc.remove {
+					require.True(t, resp.State.Raw.IsNull())
+				} else {
+					require.True(t, resp.State.Raw.Equal(state.Raw))
+				}
+			}
+			require.Equal(t, int32(2), reads.Load())
+		})
+	}
+}
+
 func TestChangedSettingsConfirmationStopsOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

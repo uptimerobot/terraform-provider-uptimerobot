@@ -110,18 +110,17 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	var confirmed monitorModel
 	current, err := r.current(ctx, state)
+	if err == nil {
+		confirmed, err = r.confirmSettings(ctx, state, stateFromAPI(current))
+	}
 	if monitorMissing(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
 	if err != nil {
 		resp.Diagnostics.AddError("Error reading third-party monitor", err.Error())
-		return
-	}
-	confirmed, err := r.confirmSettings(ctx, state, stateFromAPI(current))
-	if err != nil {
-		resp.Diagnostics.AddError("Cannot confirm third-party monitor settings", err.Error())
 		return
 	}
 	saveState(ctx, confirmed, &resp.State, &resp.Diagnostics)
