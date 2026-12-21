@@ -1,5 +1,15 @@
 ## Unreleased
 
+## 1.16.1 — 2026-12-21
+
+### Changed
+
+- Updated Go to 1.27.5 and refreshed `golang.org/x/net`, `golang.org/x/crypto`, `golang.org/x/sys`, and `golang.org/x/text`. The update fixes a connection reuse issue that could expose HTTPS requests to a proxy under specific conditions ([GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049)). It also limits excessive resource use when decoding malformed JSON ([GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038)) and processing invalid hostnames ([GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)).
+
+### Upgrade notes
+
+- Upgrade the provider to receive the fixes. No configuration changes, state migration, or resource replacement are required.
+
 ## 1.16.0 — 2026-12-16
 
 ### Added
